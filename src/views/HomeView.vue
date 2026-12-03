@@ -1,17 +1,13 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 
-import { CAMPUS_OPTIONS } from '@/api/auth'
+import PhaserGame from '@/components/PhaserGame.vue'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
 const router = useRouter()
 const error = ref('')
-
-const campusLabel = computed(
-  () => CAMPUS_OPTIONS.find((campus) => campus.value === auth.user?.campus)?.label,
-)
 
 async function logout() {
   error.value = ''
@@ -25,38 +21,55 @@ async function logout() {
 </script>
 
 <template>
-  <section v-if="auth.user" class="card">
-    <h1>{{ auth.user.nickname ?? auth.user.username }}님, 환영합니다</h1>
-    <dl class="profile">
-      <dt>아이디</dt>
-      <dd>{{ auth.user.username }}</dd>
-      <dt>이름</dt>
-      <dd>{{ auth.user.real_name }}</dd>
-      <dt>학번</dt>
-      <dd>{{ auth.user.student_id }}</dd>
-      <dt>캠퍼스</dt>
-      <dd>{{ campusLabel }}</dd>
-      <dt>반</dt>
-      <dd>{{ auth.user.class_number }}반</dd>
-    </dl>
-    <p v-if="error" class="error">{{ error }}</p>
-    <button class="button" @click="logout">로그아웃</button>
+  <section class="world">
+    <PhaserGame />
+    <div v-if="auth.user" class="hud">
+      <span class="nickname">{{ auth.user.nickname ?? auth.user.username }}</span>
+      <button class="logout" @click="logout">로그아웃</button>
+    </div>
+    <p v-if="error" class="error hud-error">{{ error }}</p>
   </section>
 </template>
 
 <style scoped>
-.profile {
-  display: grid;
-  grid-template-columns: 80px 1fr;
+.world {
+  position: fixed;
+  inset: 0;
+  background: #1f2430;
+}
+
+.hud {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-  margin: 0 0 24px;
+  max-width: 280px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 90%);
+  font-size: 14px;
 }
 
-.profile dt {
-  color: #6b7385;
+.logout {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: #3396f4;
+  color: #fff;
+  font-size: 13px;
+  cursor: pointer;
 }
 
-.profile dd {
-  margin: 0;
+.hud-error {
+  position: absolute;
+  top: 64px;
+  right: 16px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #fff;
 }
 </style>
