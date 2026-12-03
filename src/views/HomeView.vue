@@ -3,11 +3,16 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import PhaserGame from '@/components/PhaserGame.vue'
+import { EventBus } from '@/game/EventBus'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
 const router = useRouter()
 const error = ref('')
+
+function changeBodyColor(event: Event) {
+  EventBus.emit('avatar-color', (event.target as HTMLInputElement).value)
+}
 
 async function logout() {
   error.value = ''
@@ -24,6 +29,7 @@ async function logout() {
   <section class="world">
     <PhaserGame />
     <div v-if="auth.user" class="hud">
+      <input class="body-color" type="color" value="#ffb0a9" title="몸통 색" @change="changeBodyColor" />
       <span class="nickname">{{ auth.user.nickname ?? auth.user.username }}</span>
       <button class="logout" @click="logout">로그아웃</button>
     </div>
@@ -52,6 +58,15 @@ async function logout() {
   border-radius: 8px;
   background: rgb(255 255 255 / 90%);
   font-size: 14px;
+}
+
+.body-color {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
 }
 
 .logout {

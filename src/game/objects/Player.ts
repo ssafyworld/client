@@ -1,5 +1,7 @@
 import { GameObjects, Physics, type Scene } from 'phaser'
 
+import { acquireAvatarTexture, releaseAvatarTexture } from '@/game/objects/bodyPalette'
+
 export const AVATARS = ['alg', 'statty'] as const
 export type AvatarKey = (typeof AVATARS)[number]
 const SCALE = 0.5
@@ -17,12 +19,12 @@ type AsepriteJson = {
   meta: { frameTags: { name: string; from: number; to: number }[] }
 }
 
-function createAsepriteAnims(sprite: GameObjects.Sprite, key: string) {
-  const data = sprite.scene.cache.json.get(key) as AsepriteJson
+function createAsepriteAnims(sprite: GameObjects.Sprite, jsonKey: string, textureKey: string) {
+  const data = sprite.scene.cache.json.get(jsonKey) as AsepriteJson
   for (const tag of data.meta.frameTags) {
     if (sprite.anims.exists(tag.name)) sprite.anims.remove(tag.name)
     const frames = data.frames.slice(tag.from, tag.to + 1).map((f) => ({
-      key,
+      key: textureKey,
       frame: f.filename,
       duration: f.duration,
     }))
@@ -36,25 +38,49 @@ export class Player extends GameObjects.Sprite {
   moving = false
 
   avatar: AvatarKey
+  bodyColor?: string
+  private textureKey: string
 
-  constructor(scene: Scene, x: number, y: number, avatar: AvatarKey) {
-    super(scene, x, y, avatar, 'idle_0')
+  constructor(scene: Scene, x: number, y: number, avatar: AvatarKey, bodyColor?: string) {
+    const textureKey = acquireAvatarTexture(scene, avatar, bodyColor)
+    super(scene, x, y, textureKey, 'idle_0')
     this.avatar = avatar
+    this.bodyColor = bodyColor
+    this.textureKey = textureKey
     scene.add.existing(this)
     scene.physics.add.existing(this)
     this.setScale(SCALE)
     this.body.setSize(BODY_WIDTH, BODY_HEIGHT, false)
     this.body.setOffset(BODY_OFFSET_X, BODY_OFFSET_Y)
     this.body.setCollideWorldBounds(true)
-    createAsepriteAnims(this, avatar)
+    createAsepriteAnims(this, avatar, textureKey)
     this.play('idle')
   }
 
   setAvatar(avatar: AvatarKey) {
+    this.applyLook(avatar, this.bodyColor)
+  }
+
+  setBodyColor(color?: string) {
+    this.applyLook(this.avatar, color)
+  }
+
+  private applyLook(avatar: AvatarKey, color?: string) {
+    const prevKey = this.textureKey
+    const nextKey = acquireAvatarTexture(this.scene, avatar, color)
     this.avatar = avatar
-    this.setTexture(avatar, 'idle_0')
-    createAsepriteAnims(this, avatar)
+    this.bodyColor = color
+    this.textureKey = nextKey
+    this.setTexture(nextKey, 'idle_0')
+    createAsepriteAnims(this, avatar, nextKey)
     this.play(this.moving ? 'walk' : 'idle')
+    releaseAvatarTexture(this.scene, prevKey)
+  }
+
+  override destroy(fromScene?: boolean) {
+    const scene = this.scene
+    super.destroy(fromScene)
+    if (scene) releaseAvatarTexture(scene, this.textureKey)
   }
 
   move({ dx, dy }: MoveInput) {

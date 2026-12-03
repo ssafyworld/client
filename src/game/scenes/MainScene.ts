@@ -1,6 +1,7 @@
 import { Input, Scene, Tilemaps, type Types } from 'phaser'
 
 import { EventBus } from '@/game/EventBus'
+import { normalizeHex } from '@/game/objects/bodyPalette'
 import { AVATARS, type AvatarKey, Player } from '@/game/objects/Player'
 
 type WasdKeys = Record<'W' | 'A' | 'S' | 'D', Input.Keyboard.Key>
@@ -11,6 +12,11 @@ const CAMERA_ZOOM = 1
 function initialAvatar(): AvatarKey {
   const param = new URLSearchParams(window.location.search).get('avatar')
   return AVATARS.find((a) => a === param) ?? 'alg'
+}
+
+function initialBodyColor() {
+  const param = new URLSearchParams(window.location.search).get('color')
+  return param ? normalizeHex(param) : undefined
 }
 
 function findWalkablePoint(
@@ -70,7 +76,7 @@ export class MainScene extends Scene {
       spawnObject?.x !== undefined && spawnObject.y !== undefined
         ? { x: spawnObject.x, y: spawnObject.y }
         : findWalkablePoint(map, floor, walls)
-    this.player = new Player(this, spawn.x, spawn.y, initialAvatar())
+    this.player = new Player(this, spawn.x, spawn.y, initialAvatar(), initialBodyColor())
     this.physics.add.collider(this.player, walls)
 
     const camera = this.cameras.main
@@ -104,6 +110,15 @@ export class MainScene extends Scene {
 
     camera.ignore(title)
     this.cameras.add(0, 0, this.scale.width, this.scale.height).ignore([floor, walls, this.player])
+
+    const onAvatarColor = (color: string) => {
+      const hex = normalizeHex(color)
+      if (hex) this.player?.setBodyColor(hex)
+    }
+    const offAvatarColor = () => EventBus.off('avatar-color', onAvatarColor)
+    EventBus.on('avatar-color', onAvatarColor)
+    this.events.once('shutdown', offAvatarColor)
+    this.events.once('destroy', offAvatarColor)
 
     EventBus.emit('scene-ready', this)
   }
