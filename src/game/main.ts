@@ -7,6 +7,11 @@ const config: Types.Core.GameConfig = {
   width: 1280,
   height: 720,
   backgroundColor: '#1f2430',
+  pixelArt: true,
+  physics: {
+    default: 'arcade',
+    arcade: { debug: false },
+  },
   scale: {
     mode: Scale.FIT,
     autoCenter: Scale.CENTER_BOTH,
