@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
+import { hasAvatar } from '@/api/auth'
 import { useAuthStore } from '@/stores/auth'
 import LoginView from '@/views/LoginView.vue'
 import SignupView from '@/views/SignupView.vue'
@@ -15,6 +16,12 @@ const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
     { path: '/', name: 'home', component: () => import('@/views/HomeView.vue'), meta: { requiresAuth: true } },
+    {
+      path: '/avatar',
+      name: 'avatar',
+      component: () => import('@/views/AvatarCreateView.vue'),
+      meta: { requiresAuth: true },
+    },
     { path: '/login', name: 'login', component: LoginView, meta: { guestOnly: true } },
     { path: '/signup', name: 'signup', component: SignupView, meta: { guestOnly: true } },
   ],
@@ -25,6 +32,8 @@ router.beforeEach(async (to) => {
   await auth.init()
   if (to.meta.requiresAuth && !auth.user) return { name: 'login' }
   if (to.meta.guestOnly && auth.user) return { name: 'home' }
+  if (auth.user && !hasAvatar(auth.user) && to.name !== 'avatar') return { name: 'avatar' }
+  if (auth.user && hasAvatar(auth.user) && to.name === 'avatar') return { name: 'home' }
 })
 
 const CHUNK_RELOAD_KEY = 'chunk-reload-target'

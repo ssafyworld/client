@@ -12,13 +12,12 @@ const router = useRouter()
 const form = reactive<SignupPayload>({
   username: '',
   password: '',
-  nickname: '',
   real_name: '',
   student_id: '',
   campus: '',
   class_number: '',
 })
-const FIELDS = ['username', 'password', 'nickname', 'real_name', 'student_id', 'campus', 'class_number']
+const FIELDS = ['username', 'password', 'real_name', 'student_id', 'campus', 'class_number']
 const errors = ref<FieldErrors>({})
 const submitting = ref(false)
 
@@ -27,7 +26,7 @@ async function submit() {
   errors.value = {}
   try {
     await auth.signup(form)
-    await router.push({ name: 'home' })
+    await router.push({ name: 'avatar' })
   } catch (error) {
     errors.value = formErrors(error, FIELDS)
   } finally {
@@ -48,11 +47,6 @@ async function submit() {
       비밀번호
       <input v-model="form.password" type="password" autocomplete="new-password" required />
       <p v-for="message in errors.password" :key="message" class="error">{{ message }}</p>
-    </label>
-    <label class="field">
-      닉네임
-      <input v-model="form.nickname" maxlength="20" required />
-      <p v-for="message in errors.nickname" :key="message" class="error">{{ message }}</p>
     </label>
     <label class="field">
       이름

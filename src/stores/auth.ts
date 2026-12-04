@@ -29,6 +29,14 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = await authApi.login(payload)
   }
 
+  async function refresh() {
+    user.value = await authApi.me()
+  }
+
+  async function setNickname(nickname: string) {
+    user.value = await authApi.setNickname(nickname)
+  }
+
   async function setAvatarColors(colors: string[]) {
     user.value = await authApi.setAvatarColors(colors)
   }
@@ -42,5 +50,5 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = null
   }
 
-  return { user, init, signup, login, setAvatarColors, logout }
+  return { user, init, signup, login, refresh, setNickname, setAvatarColors, logout }
 })
