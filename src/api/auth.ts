@@ -13,7 +13,7 @@ export type Campus = (typeof CAMPUS_OPTIONS)[number]['value']
 export interface Me {
   id: number
   username: string
-  nickname: string
+  nickname: string | null
   real_name: string
   student_id: string
   campus: Campus
@@ -24,7 +24,6 @@ export interface Me {
 export interface SignupPayload {
   username: string
   password: string
-  nickname: string
   real_name: string
   student_id: string
   campus: Campus | ''
@@ -41,6 +40,11 @@ export const authApi = {
   login: (payload: LoginPayload) => request<Me>('POST', '/api/auth/login/', payload),
   logout: () => request<void>('POST', '/api/auth/logout/'),
   me: () => request<Me>('GET', '/api/auth/me/'),
+  setNickname: (nickname: string) => request<Me>('PUT', '/api/auth/me/nickname/', { nickname }),
   setAvatarColors: (colors: string[]) =>
     request<Me>('PUT', '/api/auth/me/avatar-colors/', { avatar_colors: colors }),
+}
+
+export function hasAvatar(user: Me) {
+  return user.nickname !== null && user.avatar_colors !== null
 }
