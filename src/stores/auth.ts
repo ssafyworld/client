@@ -29,6 +29,10 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = await authApi.login(payload)
   }
 
+  async function setAvatarColors(colors: string[]) {
+    user.value = await authApi.setAvatarColors(colors)
+  }
+
   async function logout() {
     try {
       await authApi.logout()
@@ -38,5 +42,5 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = null
   }
 
-  return { user, init, signup, login, logout }
+  return { user, init, signup, login, setAvatarColors, logout }
 })
