@@ -2,7 +2,7 @@ import { Input, Scene, Tilemaps, type Types } from 'phaser'
 
 import { EventBus } from '@/game/EventBus'
 import { normalizeHex } from '@/game/objects/bodyPalette'
-import { AVATARS, type AvatarKey, Player } from '@/game/objects/Player'
+import { AVATARS, type AvatarKey, Player, STUDY_ENDED, STUDY_STOP } from '@/game/objects/Player'
 
 type WasdKeys = Record<'W' | 'A' | 'S' | 'D', Input.Keyboard.Key>
 type MoveKeys = Types.Input.Keyboard.CursorKeys & WasdKeys
@@ -78,6 +78,7 @@ export class MainScene extends Scene {
         : findWalkablePoint(map, floor, walls)
     this.player = new Player(this, spawn.x, spawn.y, initialAvatar(), initialBodyColor())
     this.physics.add.collider(this.player, walls)
+    this.player.on(STUDY_ENDED, (elapsedMs: number) => EventBus.emit(STUDY_ENDED, elapsedMs))
 
     const camera = this.cameras.main
     camera.setBackgroundColor('#323a50')
@@ -97,6 +98,12 @@ export class MainScene extends Scene {
         const next = AVATARS[(AVATARS.indexOf(player.avatar) + 1) % AVATARS.length]
         if (next) player.setAvatar(next)
       })
+      keyboard.on('keydown-F', (event: KeyboardEvent) => {
+        const player = this.player
+        if (!player || event.repeat) return
+        if (player.studying) player.stopStudy()
+        else player.startStudy()
+      })
     }
 
     const title = this.add
@@ -109,16 +116,21 @@ export class MainScene extends Scene {
       .setScrollFactor(0)
 
     camera.ignore(title)
-    this.cameras.add(0, 0, this.scale.width, this.scale.height).ignore([floor, walls, this.player])
+    this.cameras.add(0, 0, this.scale.width, this.scale.height).ignore([floor, walls, this.player, this.player.studyLabel])
 
     const onAvatarColor = (color: string) => {
       const hex = normalizeHex(color)
       if (hex) this.player?.setBodyColor(hex)
     }
-    const offAvatarColor = () => EventBus.off('avatar-color', onAvatarColor)
+    const onStudyStop = () => this.player?.stopStudy()
+    const offEvents = () => {
+      EventBus.off('avatar-color', onAvatarColor)
+      EventBus.off(STUDY_STOP, onStudyStop)
+    }
     EventBus.on('avatar-color', onAvatarColor)
-    this.events.once('shutdown', offAvatarColor)
-    this.events.once('destroy', offAvatarColor)
+    EventBus.on(STUDY_STOP, onStudyStop)
+    this.events.once('shutdown', offEvents)
+    this.events.once('destroy', offEvents)
 
     EventBus.emit('scene-ready', this)
   }

@@ -1,6 +1,7 @@
 import { GameObjects, Physics, type Scene } from 'phaser'
 
 import { acquireAvatarTexture, releaseAvatarTexture } from '@/game/objects/bodyPalette'
+import { formatDuration } from '@/utils/duration'
 
 export const AVATARS = ['alg', 'statty'] as const
 export type AvatarKey = (typeof AVATARS)[number]
@@ -10,6 +11,10 @@ const BODY_HEIGHT = 40
 const BODY_OFFSET_X = 40
 const BODY_OFFSET_Y = 192
 const SPEED = 260
+const STUDY_LABEL_GAP = 4
+
+export const STUDY_ENDED = 'study-ended'
+export const STUDY_STOP = 'study-stop'
 
 export type MoveInput = { dx: number; dy: number }
 export type Facing = 'left' | 'right'
@@ -36,6 +41,8 @@ export class Player extends GameObjects.Sprite {
   declare body: Physics.Arcade.Body
   facing: Facing = 'right'
   moving = false
+  studyStartedAt: number | null = null
+  readonly studyLabel: GameObjects.Text
 
   avatar: AvatarKey
   bodyColor?: string
@@ -55,6 +62,50 @@ export class Player extends GameObjects.Sprite {
     this.body.setCollideWorldBounds(true)
     createAsepriteAnims(this, avatar, textureKey)
     this.play('idle')
+    this.studyLabel = scene.add
+      .text(x, y, '', {
+        fontFamily: 'system-ui, sans-serif',
+        fontSize: '16px',
+        color: '#ffffff',
+        backgroundColor: 'rgba(0, 0, 0, 0.6)',
+        padding: { x: 6, y: 2 },
+      })
+      .setOrigin(0.5, 1)
+      .setVisible(false)
+  }
+
+  get studying() {
+    return this.studyStartedAt !== null
+  }
+
+  startStudy(now = Date.now()) {
+    if (this.studying || this.moving) return false
+    this.studyStartedAt = now
+    this.studyLabel.setVisible(true)
+    this.updateStudyLabel(now)
+    return true
+  }
+
+  stopStudy(now = Date.now()) {
+    if (this.studyStartedAt === null) return 0
+    const elapsed = Math.max(0, now - this.studyStartedAt)
+    this.studyStartedAt = null
+    this.studyLabel.setVisible(false)
+    this.emit(STUDY_ENDED, elapsed)
+    return elapsed
+  }
+
+  protected override preUpdate(time: number, delta: number) {
+    super.preUpdate(time, delta)
+    if (this.studying) this.updateStudyLabel(Date.now())
+  }
+
+  private updateStudyLabel(now: number) {
+    if (this.studyStartedAt === null) return
+    this.studyLabel
+      .setText(formatDuration(now - this.studyStartedAt))
+      .setPosition(Math.round(this.x), Math.round(this.y - this.displayHeight / 2 - STUDY_LABEL_GAP))
+      .setDepth(this.depth + 1)
   }
 
   setAvatar(avatar: AvatarKey) {
@@ -79,6 +130,7 @@ export class Player extends GameObjects.Sprite {
 
   override destroy(fromScene?: boolean) {
     const scene = this.scene
+    this.studyLabel.destroy()
     super.destroy(fromScene)
     if (scene) releaseAvatarTexture(scene, this.textureKey)
   }
@@ -86,6 +138,7 @@ export class Player extends GameObjects.Sprite {
   move({ dx, dy }: MoveInput) {
     this.moving = dx !== 0 || dy !== 0
     if (this.moving) {
+      this.stopStudy()
       const scale = SPEED / Math.hypot(dx, dy)
       this.body.setVelocity(dx * scale, dy * scale)
       if (dx) this.facing = dx > 0 ? 'right' : 'left'

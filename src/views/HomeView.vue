@@ -1,14 +1,24 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import PhaserGame from '@/components/PhaserGame.vue'
 import { EventBus } from '@/game/EventBus'
+import { STUDY_ENDED, STUDY_STOP } from '@/game/objects/Player'
 import { useAuthStore } from '@/stores/auth'
+import { useStudyStore } from '@/stores/study'
+import { formatDuration } from '@/utils/duration'
 
 const auth = useAuthStore()
+const study = useStudyStore()
 const router = useRouter()
 const error = ref('')
+
+onMounted(() => EventBus.on(STUDY_ENDED, study.addStudyTime))
+onBeforeUnmount(() => {
+  EventBus.emit(STUDY_STOP)
+  EventBus.off(STUDY_ENDED, study.addStudyTime)
+})
 
 function changeBodyColor(event: Event) {
   EventBus.emit('avatar-color', (event.target as HTMLInputElement).value)
@@ -16,8 +26,10 @@ function changeBodyColor(event: Event) {
 
 async function logout() {
   error.value = ''
+  EventBus.emit(STUDY_STOP)
   try {
     await auth.logout()
+    study.reset()
     await router.push({ name: 'login' })
   } catch {
     error.value = '로그아웃에 실패했습니다.'
@@ -31,6 +43,9 @@ async function logout() {
     <div v-if="auth.user" class="hud">
       <input class="body-color" type="color" value="#ffb0a9" title="몸통 색" @change="changeBodyColor" />
       <span class="nickname">{{ auth.user.nickname ?? auth.user.username }}</span>
+      <span class="study-time" title="총 공부 시간 / 남은 공부 시간">
+        총 {{ formatDuration(study.totalMs) }} / 남은 {{ formatDuration(study.balanceMs) }}
+      </span>
       <button class="logout" @click="logout">로그아웃</button>
     </div>
     <p v-if="error" class="error hud-error">{{ error }}</p>
@@ -58,6 +73,10 @@ async function logout() {
   border-radius: 8px;
   background: rgb(255 255 255 / 90%);
   font-size: 14px;
+}
+
+.study-time {
+  font-variant-numeric: tabular-nums;
 }
 
 .body-color {
