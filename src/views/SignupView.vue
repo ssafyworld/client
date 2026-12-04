@@ -50,8 +50,8 @@ async function submit() {
       <p v-for="message in errors.password" :key="message" class="error">{{ message }}</p>
     </label>
     <label class="field">
-      닉네임 (선택)
-      <input v-model="form.nickname" maxlength="20" />
+      닉네임
+      <input v-model="form.nickname" maxlength="20" required />
       <p v-for="message in errors.nickname" :key="message" class="error">{{ message }}</p>
     </label>
     <label class="field">
