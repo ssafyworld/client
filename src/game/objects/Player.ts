@@ -3,15 +3,15 @@ import { GameObjects, Physics, type Scene, Scenes, type Types } from 'phaser'
 import { acquireAvatarTexture, releaseAvatarTexture } from '@/game/objects/bodyPalette'
 import { formatDuration } from '@/utils/duration'
 
-export const AVATARS = ['alg', 'statty'] as const
+export const AVATARS = ['blaze'] as const
 export type AvatarKey = (typeof AVATARS)[number]
-const SCALE = 0.5
-const BODY_WIDTH = 88
-const BODY_HEIGHT = 40
-const BODY_OFFSET_X = 40
-const BODY_OFFSET_Y = 192
+const SCALE = 1
+const BODY_WIDTH = 44
+const BODY_HEIGHT = 20
+const BODY_OFFSET_X = 42
+const BODY_OFFSET_Y = 100
 const SPEED = 260
-const HEAD_TOP = 32
+const HEAD_TOP = 16
 const LABEL_GAP = 4
 const LABEL_STYLE: Types.GameObjects.Text.TextStyle = {
   fontFamily: 'system-ui, sans-serif',

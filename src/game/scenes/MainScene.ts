@@ -11,7 +11,7 @@ const CAMERA_ZOOM = 1
 
 function initialAvatar(): AvatarKey {
   const param = new URLSearchParams(window.location.search).get('avatar')
-  return AVATARS.find((a) => a === param) ?? 'alg'
+  return AVATARS.find((a) => a === param) ?? 'blaze'
 }
 
 function initialBodyColor() {

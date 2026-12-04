@@ -3,9 +3,7 @@ import { Display, type Scene, type Textures } from 'phaser'
 type BodySwatch = { light: number; base: number; shade: number; leg: number }
 type SwatchTone = keyof BodySwatch
 
-const AVATAR_BODY_PALETTE: Record<string, BodySwatch> = {
-  alg: { light: 0xffd4cc, base: 0xffb0a9, shade: 0xf08480, leg: 0xd66668 },
-}
+const AVATAR_BODY_PALETTE: Record<string, BodySwatch> = {}
 
 const TONE_SHIFT: Record<SwatchTone, { dh: number; sx: number; dl: number }> = {
   light: { dh: 4.53, sx: 1, dl: 0.0686 },
