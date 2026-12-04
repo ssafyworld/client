@@ -2,7 +2,7 @@ import { Input, Scene, Tilemaps, type Types } from 'phaser'
 
 import { EventBus } from '@/game/EventBus'
 import { normalizeHex } from '@/game/objects/bodyPalette'
-import { AVATARS, type AvatarKey, Player, STUDY_ENDED, STUDY_STOP } from '@/game/objects/Player'
+import { AVATARS, type AvatarKey, Player, PLAYER_NAME, STUDY_ENDED, STUDY_STOP } from '@/game/objects/Player'
 
 type WasdKeys = Record<'W' | 'A' | 'S' | 'D', Input.Keyboard.Key>
 type MoveKeys = Types.Input.Keyboard.CursorKeys & WasdKeys
@@ -116,19 +116,24 @@ export class MainScene extends Scene {
       .setScrollFactor(0)
 
     camera.ignore(title)
-    this.cameras.add(0, 0, this.scale.width, this.scale.height).ignore([floor, walls, this.player, this.player.studyLabel])
+    this.cameras
+      .add(0, 0, this.scale.width, this.scale.height)
+      .ignore([floor, walls, this.player, this.player.studyLabel, this.player.nameLabel])
 
     const onAvatarColor = (color: string) => {
       const hex = normalizeHex(color)
       if (hex) this.player?.setBodyColor(hex)
     }
     const onStudyStop = () => this.player?.stopStudy()
+    const onPlayerName = (name: string) => this.player?.setDisplayName(name)
     const offEvents = () => {
       EventBus.off('avatar-color', onAvatarColor)
       EventBus.off(STUDY_STOP, onStudyStop)
+      EventBus.off(PLAYER_NAME, onPlayerName)
     }
     EventBus.on('avatar-color', onAvatarColor)
     EventBus.on(STUDY_STOP, onStudyStop)
+    EventBus.on(PLAYER_NAME, onPlayerName)
     this.events.once('shutdown', offEvents)
     this.events.once('destroy', offEvents)
 

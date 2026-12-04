@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import PhaserGame from '@/components/PhaserGame.vue'
 import { EventBus } from '@/game/EventBus'
-import { STUDY_ENDED, STUDY_STOP } from '@/game/objects/Player'
+import { PLAYER_NAME, STUDY_ENDED, STUDY_STOP } from '@/game/objects/Player'
 import { useAuthStore } from '@/stores/auth'
 import { useStudyStore } from '@/stores/study'
 import { formatDuration } from '@/utils/duration'
@@ -13,6 +13,13 @@ const auth = useAuthStore()
 const study = useStudyStore()
 const router = useRouter()
 const error = ref('')
+const displayName = computed(() => (auth.user ? (auth.user.nickname ?? auth.user.username) : ''))
+
+function sendName() {
+  EventBus.emit(PLAYER_NAME, displayName.value)
+}
+
+watch(displayName, sendName)
 
 onMounted(() => EventBus.on(STUDY_ENDED, study.addStudyTime))
 onBeforeUnmount(() => {
@@ -39,10 +46,10 @@ async function logout() {
 
 <template>
   <section class="world">
-    <PhaserGame />
+    <PhaserGame @scene-ready="sendName" />
     <div v-if="auth.user" class="hud">
       <input class="body-color" type="color" value="#ffb0a9" title="몸통 색" @change="changeBodyColor" />
-      <span class="nickname">{{ auth.user.nickname ?? auth.user.username }}</span>
+      <span class="nickname">{{ displayName }}</span>
       <span class="study-time" title="총 공부 시간 / 남은 공부 시간">
         총 {{ formatDuration(study.totalMs) }} / 남은 {{ formatDuration(study.balanceMs) }}
       </span>
