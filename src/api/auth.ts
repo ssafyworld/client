@@ -13,7 +13,7 @@ export type Campus = (typeof CAMPUS_OPTIONS)[number]['value']
 export interface Me {
   id: number
   username: string
-  nickname: string | null
+  nickname: string
   real_name: string
   student_id: string
   campus: Campus

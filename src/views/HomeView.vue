@@ -13,7 +13,7 @@ const auth = useAuthStore()
 const study = useStudyStore()
 const router = useRouter()
 const error = ref('')
-const displayName = computed(() => (auth.user ? (auth.user.nickname ?? auth.user.username) : ''))
+const displayName = computed(() => auth.user?.nickname ?? '')
 
 function sendName() {
   EventBus.emit(PLAYER_NAME, displayName.value)
