@@ -26,14 +26,15 @@ async function csrfToken() {
   return readCookie('csrftoken') ?? ''
 }
 
+function toMessages(value: unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap(toMessages)
+  if (value && typeof value === 'object') return Object.values(value).flatMap(toMessages)
+  return [String(value)]
+}
+
 function toFieldErrors(data: unknown): FieldErrors {
   if (!data || typeof data !== 'object') return {}
-  return Object.fromEntries(
-    Object.entries(data).map(([key, value]) => [
-      key,
-      Array.isArray(value) ? value.map(String) : [String(value)],
-    ]),
-  )
+  return Object.fromEntries(Object.entries(data).map(([key, value]) => [key, toMessages(value)]))
 }
 
 export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {

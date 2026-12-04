@@ -1,6 +1,7 @@
 import { GameObjects, Physics, type Scene, Scenes, type Types } from 'phaser'
 
 import { acquireAvatarTexture, releaseAvatarTexture } from '@/game/objects/bodyPalette'
+import { BLAZE_BASE_COLORS, isAvatarColors } from '@/utils/avatarColors'
 import { formatDuration } from '@/utils/duration'
 
 export const AVATARS = ['blaze'] as const
@@ -24,6 +25,7 @@ const LABEL_STYLE: Types.GameObjects.Text.TextStyle = {
 export const STUDY_ENDED = 'study-ended'
 export const STUDY_STOP = 'study-stop'
 export const PLAYER_NAME = 'player-name'
+export const PLAYER_COLORS = 'player-colors'
 
 export type MoveInput = { dx: number; dy: number }
 export type Facing = 'left' | 'right'
@@ -54,15 +56,14 @@ export class Player extends GameObjects.Sprite {
   readonly studyLabel: GameObjects.Text
   readonly nameLabel: GameObjects.Text
 
-  avatar: AvatarKey
-  bodyColor?: string
+  readonly avatar: AvatarKey
   private textureKey: string
+  private currentColors: readonly string[] = BLAZE_BASE_COLORS
 
-  constructor(scene: Scene, x: number, y: number, avatar: AvatarKey, bodyColor?: string) {
-    const textureKey = acquireAvatarTexture(scene, avatar, bodyColor)
+  constructor(scene: Scene, x: number, y: number, avatar: AvatarKey) {
+    const textureKey = acquireAvatarTexture(scene, avatar)
     super(scene, x, y, textureKey, 'idle_0')
     this.avatar = avatar
-    this.bodyColor = bodyColor
     this.textureKey = textureKey
     scene.add.existing(this)
     scene.physics.add.existing(this)
@@ -123,22 +124,21 @@ export class Player extends GameObjects.Sprite {
     }
   }
 
-  setAvatar(avatar: AvatarKey) {
-    this.applyLook(avatar, this.bodyColor)
+  get colors() {
+    return this.currentColors
   }
 
-  setBodyColor(color?: string) {
-    this.applyLook(this.avatar, color)
-  }
-
-  private applyLook(avatar: AvatarKey, color?: string) {
+  setColors(colors?: readonly string[]) {
+    this.currentColors = isAvatarColors(colors) ? colors.map((c) => c.toLowerCase()) : BLAZE_BASE_COLORS
     const prevKey = this.textureKey
-    const nextKey = acquireAvatarTexture(this.scene, avatar, color)
-    this.avatar = avatar
-    this.bodyColor = color
+    const nextKey = acquireAvatarTexture(this.scene, this.avatar, colors)
+    if (nextKey === prevKey) {
+      releaseAvatarTexture(this.scene, nextKey)
+      return
+    }
     this.textureKey = nextKey
     this.setTexture(nextKey, 'idle_0')
-    createAsepriteAnims(this, avatar, nextKey)
+    createAsepriteAnims(this, this.avatar, nextKey)
     this.play(this.moving ? 'walk' : 'idle')
     releaseAvatarTexture(this.scene, prevKey)
   }

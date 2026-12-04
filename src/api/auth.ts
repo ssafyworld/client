@@ -18,6 +18,7 @@ export interface Me {
   student_id: string
   campus: Campus
   class_number: number
+  avatar_colors: string[] | null
 }
 
 export interface SignupPayload {
@@ -40,4 +41,6 @@ export const authApi = {
   login: (payload: LoginPayload) => request<Me>('POST', '/api/auth/login/', payload),
   logout: () => request<void>('POST', '/api/auth/logout/'),
   me: () => request<Me>('GET', '/api/auth/me/'),
+  setAvatarColors: (colors: string[]) =>
+    request<Me>('PUT', '/api/auth/me/avatar-colors/', { avatar_colors: colors }),
 }

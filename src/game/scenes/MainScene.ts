@@ -1,23 +1,13 @@
 import { Input, Scene, Tilemaps, type Types } from 'phaser'
 
 import { EventBus } from '@/game/EventBus'
-import { normalizeHex } from '@/game/objects/bodyPalette'
-import { AVATARS, type AvatarKey, Player, PLAYER_NAME, STUDY_ENDED, STUDY_STOP } from '@/game/objects/Player'
+import { AVATARS, Player, PLAYER_COLORS, PLAYER_NAME, STUDY_ENDED, STUDY_STOP } from '@/game/objects/Player'
+import { COSTUME_SAVE, COSTUME_SAVE_SETTLED, CostumePanel } from '@/game/ui/CostumePanel'
 
 type WasdKeys = Record<'W' | 'A' | 'S' | 'D', Input.Keyboard.Key>
 type MoveKeys = Types.Input.Keyboard.CursorKeys & WasdKeys
 
 const CAMERA_ZOOM = 1
-
-function initialAvatar(): AvatarKey {
-  const param = new URLSearchParams(window.location.search).get('avatar')
-  return AVATARS.find((a) => a === param) ?? 'blaze'
-}
-
-function initialBodyColor() {
-  const param = new URLSearchParams(window.location.search).get('color')
-  return param ? normalizeHex(param) : undefined
-}
 
 function findWalkablePoint(
   map: Tilemaps.Tilemap,
@@ -44,6 +34,8 @@ function findWalkablePoint(
 export class MainScene extends Scene {
   private player?: Player
   private keys?: MoveKeys
+  private costume?: CostumePanel
+  private savingCostume = false
 
   constructor() {
     super('MainScene')
@@ -53,6 +45,7 @@ export class MainScene extends Scene {
     this.load.setPath(`${import.meta.env.BASE_URL}assets`)
     this.load.tilemapTiledJSON('test-map', 'maps/test.tmj')
     this.load.image('test-tiles', 'tiles/test-tiles.png')
+    this.load.image('window', 'ui/window.png')
     for (const avatar of AVATARS) {
       this.load.aseprite(avatar, `characters/${avatar}.png`, `characters/${avatar}.json`)
     }
@@ -76,7 +69,7 @@ export class MainScene extends Scene {
       spawnObject?.x !== undefined && spawnObject.y !== undefined
         ? { x: spawnObject.x, y: spawnObject.y }
         : findWalkablePoint(map, floor, walls)
-    this.player = new Player(this, spawn.x, spawn.y, initialAvatar(), initialBodyColor())
+    this.player = new Player(this, spawn.x, spawn.y, 'blaze')
     this.physics.add.collider(this.player, walls)
     this.player.on(STUDY_ENDED, (elapsedMs: number) => EventBus.emit(STUDY_ENDED, elapsedMs))
 
@@ -92,18 +85,20 @@ export class MainScene extends Scene {
         ...keyboard.createCursorKeys(),
         ...(keyboard.addKeys('W,A,S,D') as WasdKeys),
       }
-      keyboard.on('keydown-C', () => {
-        const player = this.player
-        if (!player) return
-        const next = AVATARS[(AVATARS.indexOf(player.avatar) + 1) % AVATARS.length]
-        if (next) player.setAvatar(next)
-      })
       keyboard.on('keydown-F', (event: KeyboardEvent) => {
         const player = this.player
-        if (!player || event.repeat) return
+        if (!player || event.repeat || this.savingCostume || this.costume?.isOpen) return
         if (player.studying) player.stopStudy()
         else player.startStudy()
       })
+      keyboard.on('keydown-C', (event: KeyboardEvent) => {
+        const player = this.player
+        const costume = this.costume
+        if (!player || !costume || event.repeat || this.savingCostume) return
+        if (costume.isOpen) costume.close()
+        else costume.open(player.colors)
+      })
+      keyboard.on('keydown-ESC', () => this.costume?.close())
     }
 
     const title = this.add
@@ -115,25 +110,34 @@ export class MainScene extends Scene {
       .setOrigin(0.5, 0)
       .setScrollFactor(0)
 
-    camera.ignore(title)
+    const costume = new CostumePanel(this, this.scale.width / 2, this.scale.height / 2, 'blaze')
+    costume.on(COSTUME_SAVE, (colors: string[]) => {
+      this.savingCostume = true
+      EventBus.emit(COSTUME_SAVE, colors)
+    })
+    this.costume = costume
+
+    camera.ignore([title, costume])
     this.cameras
       .add(0, 0, this.scale.width, this.scale.height)
       .ignore([floor, walls, this.player, this.player.studyLabel, this.player.nameLabel])
 
-    const onAvatarColor = (color: string) => {
-      const hex = normalizeHex(color)
-      if (hex) this.player?.setBodyColor(hex)
-    }
+    const onPlayerColors = (colors?: readonly string[]) => this.player?.setColors(colors)
     const onStudyStop = () => this.player?.stopStudy()
     const onPlayerName = (name: string) => this.player?.setDisplayName(name)
+    const onCostumeSaveSettled = () => {
+      this.savingCostume = false
+    }
     const offEvents = () => {
-      EventBus.off('avatar-color', onAvatarColor)
+      EventBus.off(COSTUME_SAVE_SETTLED, onCostumeSaveSettled)
+      EventBus.off(PLAYER_COLORS, onPlayerColors)
       EventBus.off(STUDY_STOP, onStudyStop)
       EventBus.off(PLAYER_NAME, onPlayerName)
     }
-    EventBus.on('avatar-color', onAvatarColor)
+    EventBus.on(PLAYER_COLORS, onPlayerColors)
     EventBus.on(STUDY_STOP, onStudyStop)
     EventBus.on(PLAYER_NAME, onPlayerName)
+    EventBus.on(COSTUME_SAVE_SETTLED, onCostumeSaveSettled)
     this.events.once('shutdown', offEvents)
     this.events.once('destroy', offEvents)
 
@@ -142,6 +146,10 @@ export class MainScene extends Scene {
 
   update() {
     if (!this.player || !this.keys) return
+    if (this.savingCostume || this.costume?.isOpen) {
+      this.player.move({ dx: 0, dy: 0 })
+      return
+    }
     const k = this.keys
     const dx = Number(k.right.isDown || k.D.isDown) - Number(k.left.isDown || k.A.isDown)
     const dy = Number(k.down.isDown || k.S.isDown) - Number(k.up.isDown || k.W.isDown)
