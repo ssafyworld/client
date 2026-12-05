@@ -1,10 +1,11 @@
 import { GameObjects, Input, type Scene, type Textures, type Types } from 'phaser'
 
+import { EYES_KEY } from '@/game/objects/Player'
 import { Slider, SLIDER_CHANGE } from '@/game/ui/Slider'
 import {
-  BLAZE_BASE_COLORS,
-  blazeBaseColor,
-  deriveBlazeColors,
+  AVATAR_BASE_COLORS,
+  avatarBaseColor,
+  deriveAvatarColors,
   hexToHsv,
   hsvToHex,
   type Hsv,
@@ -19,7 +20,7 @@ const HEIGHT = 380
 const SLICE = 8
 const PREVIEW_KEY = 'costume-preview'
 const PREVIEW_FRAME = 'idle_0'
-const PREVIEW_SCALE = 1.5
+const PREVIEW_SCALE = 1
 const SWATCH_SIZE = 40
 const SWATCH_GAP = 16
 const SLIDER_WIDTH = 220
@@ -48,10 +49,11 @@ const CHANNELS = [
 export class CostumePanel extends GameObjects.Container {
   private readonly preview: Textures.CanvasTexture
   private readonly basePixels: ImageData
+  private readonly eyesFrame: Textures.Frame
   private readonly swatches: GameObjects.Rectangle[]
   private readonly sliders: Record<keyof Hsv, Slider>
   private readonly hexLabel: GameObjects.Text
-  private base: Hsv = hexToHsv(blazeBaseColor(BLAZE_BASE_COLORS))
+  private base: Hsv = hexToHsv(avatarBaseColor(AVATAR_BASE_COLORS))
   private openedColors: string[] = []
 
   constructor(scene: Scene, x: number, y: number, avatar: string) {
@@ -77,6 +79,7 @@ export class CostumePanel extends GameObjects.Container {
       frame.cutHeight,
     )
     this.basePixels = ctx.getImageData(0, 0, frame.cutWidth, frame.cutHeight)
+    this.eyesFrame = scene.textures.getFrame(EYES_KEY, `default_${PREVIEW_FRAME}`)
 
     const left = -WIDTH / 2
     const top = -HEIGHT / 2
@@ -86,7 +89,7 @@ export class CostumePanel extends GameObjects.Container {
     const background = scene.add.nineslice(0, 0, 'window', undefined, WIDTH, HEIGHT, SLICE, SLICE, SLICE, SLICE)
     const title = scene.add.text(0, top + 20, '아바타 코스튬', { ...TEXT, fontSize: '22px' }).setOrigin(0.5, 0)
     const previewBack = scene.add
-      .rectangle(previewX, -10, 200, 200, 0x1f2430)
+      .rectangle(previewX, -10, 220, 220, 0x1f2430)
       .setStrokeStyle(2, OUTLINE)
     const previewImage = scene.add.image(previewX, -10, PREVIEW_KEY).setScale(PREVIEW_SCALE)
 
@@ -107,7 +110,7 @@ export class CostumePanel extends GameObjects.Container {
       Slider
     >
     this.hexLabel = scene.add.text(columnX, 45, '', TEXT)
-    this.swatches = BLAZE_BASE_COLORS.map((_, i) =>
+    this.swatches = AVATAR_BASE_COLORS.map((_, i) =>
       scene.add
         .rectangle(columnX + i * (SWATCH_SIZE + SWATCH_GAP) + SWATCH_SIZE / 2, 92, SWATCH_SIZE, SWATCH_SIZE)
         .setStrokeStyle(2, OUTLINE),
@@ -141,7 +144,7 @@ export class CostumePanel extends GameObjects.Container {
   }
 
   open(colors: readonly string[]) {
-    this.base = hexToHsv(blazeBaseColor(colors))
+    this.base = hexToHsv(avatarBaseColor(colors))
     this.openedColors = this.hexColors
     this.refresh()
     this.setVisible(true)
@@ -155,11 +158,11 @@ export class CostumePanel extends GameObjects.Container {
   }
 
   private get hexColors() {
-    return deriveBlazeColors(hsvToHex(this.base))
+    return deriveAvatarColors(hsvToHex(this.base))
   }
 
   private reset() {
-    this.base = hexToHsv(blazeBaseColor(BLAZE_BASE_COLORS))
+    this.base = hexToHsv(avatarBaseColor(AVATAR_BASE_COLORS))
     this.refresh()
   }
 
@@ -175,7 +178,20 @@ export class CostumePanel extends GameObjects.Container {
       this.basePixels.height,
     )
     recolorPixels(pixels.data, hexes)
-    this.preview.getContext().putImageData(pixels, 0, 0)
+    const ctx = this.preview.getContext()
+    ctx.putImageData(pixels, 0, 0)
+    const eyes = this.eyesFrame
+    ctx.drawImage(
+      eyes.source.image as CanvasImageSource,
+      eyes.cutX,
+      eyes.cutY,
+      eyes.cutWidth,
+      eyes.cutHeight,
+      0,
+      0,
+      eyes.cutWidth,
+      eyes.cutHeight,
+    )
     this.preview.refresh()
   }
 

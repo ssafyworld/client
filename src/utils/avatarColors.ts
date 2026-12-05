@@ -1,11 +1,11 @@
-export const BLAZE_BASE_COLORS = ['#fed503', '#fa9102', '#fe5408', '#cd3e12'] as const
+export const AVATAR_BASE_COLORS = ['#fff9d8', '#fcde60', '#ccaa52', '#aa8946'] as const
 
 const HEX = /^#[0-9a-f]{6}$/
 
 export function isAvatarColors(value: unknown): value is string[] {
   return (
     Array.isArray(value) &&
-    value.length === BLAZE_BASE_COLORS.length &&
+    value.length === AVATAR_BASE_COLORS.length &&
     value.every((c) => typeof c === 'string' && HEX.test(c.toLowerCase()))
   )
 }
@@ -13,7 +13,7 @@ export function isAvatarColors(value: unknown): value is string[] {
 const toRgb = (hex: string) => parseInt(hex.slice(1), 16)
 
 export function recolorPixels(px: Uint8ClampedArray, colors: readonly string[]) {
-  const swap = new Map(BLAZE_BASE_COLORS.map((from, i) => [toRgb(from), toRgb(colors[i]!)]))
+  const swap = new Map(AVATAR_BASE_COLORS.map((from, i) => [toRgb(from), toRgb(colors[i]!)]))
   for (let i = 0; i < px.length; i += 4) {
     if (px[i + 3] === 0) continue
     const next = swap.get((px[i]! << 16) | (px[i + 1]! << 8) | px[i + 2]!)
@@ -26,7 +26,7 @@ export function recolorPixels(px: Uint8ClampedArray, colors: readonly string[]) 
 
 export type Hsv = { h: number; s: number; v: number }
 
-const BASE_INDEX = 2
+const BASE_INDEX = 1
 const SEARCH_STEPS = 24
 
 const wrap = (x: number) => ((x % 1) + 1) % 1
@@ -66,10 +66,10 @@ function luminance(hex: string) {
   )
 }
 
-const BLAZE_HSV = BLAZE_BASE_COLORS.map(hexToHsv)
-const BLAZE_LUMINANCE = BLAZE_BASE_COLORS.map(luminance)
+const BASE_HSV = AVATAR_BASE_COLORS.map(hexToHsv)
+const BASE_LUMINANCE = AVATAR_BASE_COLORS.map(luminance)
 
-export function blazeBaseColor(colors: readonly string[]) {
+export function avatarBaseColor(colors: readonly string[]) {
   return colors[BASE_INDEX]!.toLowerCase()
 }
 
@@ -84,15 +84,15 @@ function search(passes: (x: number) => boolean) {
   return hi
 }
 
-export function deriveBlazeColors(base: string) {
+export function deriveAvatarColors(base: string) {
   const anchor = hexToHsv(base)
-  const ref = BLAZE_HSV[BASE_INDEX]!
+  const ref = BASE_HSV[BASE_INDEX]!
   const anchorLuminance = luminance(base)
-  return BLAZE_HSV.map((hsv, i) => {
+  return BASE_HSV.map((hsv, i) => {
     if (i === BASE_INDEX) return base.toLowerCase()
     const h = wrap(anchor.h + hsv.h - ref.h)
     const s = Math.min(1, (anchor.s * hsv.s) / ref.s)
-    const target = (anchorLuminance * BLAZE_LUMINANCE[i]!) / BLAZE_LUMINANCE[BASE_INDEX]!
+    const target = (anchorLuminance * BASE_LUMINANCE[i]!) / BASE_LUMINANCE[BASE_INDEX]!
     if (luminance(hsvToHex({ h, s, v: 1 })) >= target) {
       return hsvToHex({ h, s, v: search((v) => luminance(hsvToHex({ h, s, v })) >= target) })
     }
