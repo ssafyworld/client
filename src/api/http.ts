@@ -37,7 +37,16 @@ function toFieldErrors(data: unknown): FieldErrors {
   return Object.fromEntries(Object.entries(data).map(([key, value]) => [key, toMessages(value)]))
 }
 
-export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+export interface RequestOptions {
+  timeoutMs?: number
+}
+
+export async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  options: RequestOptions = {},
+): Promise<T> {
   const headers: Record<string, string> = {}
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (!SAFE_METHODS.includes(method)) headers['X-CSRFToken'] = await csrfToken()
@@ -47,12 +56,22 @@ export async function request<T>(method: string, path: string, body?: unknown): 
     headers,
     credentials: 'include',
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal: options.timeoutMs === undefined ? undefined : AbortSignal.timeout(options.timeoutMs),
   })
 
   if (response.status === 204) return undefined as T
   const data: unknown = await response.json().catch(() => ({}))
   if (!response.ok) throw new ApiError(response.status, toFieldErrors(data))
   return data as T
+}
+
+export function sendKeepalive(method: string, path: string) {
+  fetch(`${BASE_URL}${path}`, {
+    method,
+    keepalive: true,
+    credentials: 'include',
+    headers: { 'X-CSRFToken': readCookie('csrftoken') ?? '' },
+  }).catch(() => {})
 }
 
 export function formErrors(error: unknown, fields: readonly string[]): FieldErrors {

@@ -22,8 +22,11 @@ const LABEL_STYLE: Types.GameObjects.Text.TextStyle = {
   padding: { x: 6, y: 2 },
 }
 
-export const STUDY_ENDED = 'study-ended'
-export const STUDY_STOP = 'study-stop'
+export const STUDY_START_REQUEST = 'study-start-request'
+export const STUDY_STOP_REQUEST = 'study-stop-request'
+export const STUDY_STARTED = 'study-started'
+export const STUDY_START_FAILED = 'study-start-failed'
+export const STUDY_STOPPED = 'study-stopped'
 export const PLAYER_NAME = 'player-name'
 export const PLAYER_COLORS = 'player-colors'
 
@@ -92,20 +95,15 @@ export class Player extends GameObjects.Sprite {
   }
 
   startStudy(now = Date.now()) {
-    if (this.studying || this.moving) return false
+    if (this.studying) return
     this.studyStartedAt = now
     this.studyLabel.setVisible(true)
     this.updateLabels(now)
-    return true
   }
 
-  stopStudy(now = Date.now()) {
-    if (this.studyStartedAt === null) return 0
-    const elapsed = Math.max(0, now - this.studyStartedAt)
+  stopStudy() {
     this.studyStartedAt = null
     this.studyLabel.setVisible(false)
-    this.emit(STUDY_ENDED, elapsed)
-    return elapsed
   }
 
   private updateLabels(now = Date.now()) {
@@ -155,7 +153,7 @@ export class Player extends GameObjects.Sprite {
   move({ dx, dy }: MoveInput) {
     this.moving = dx !== 0 || dy !== 0
     if (this.moving) {
-      this.stopStudy()
+      if (this.studying) this.emit(STUDY_STOP_REQUEST)
       const scale = SPEED / Math.hypot(dx, dy)
       this.body.setVelocity(dx * scale, dy * scale)
       if (dx) this.facing = dx > 0 ? 'right' : 'left'
