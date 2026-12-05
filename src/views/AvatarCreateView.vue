@@ -6,17 +6,18 @@ import { ApiError, formErrors, type FieldErrors } from '@/api/http'
 import HsvSlider from '@/components/HsvSlider.vue'
 import { useAuthStore } from '@/stores/auth'
 import {
-  BLAZE_BASE_COLORS,
-  blazeBaseColor,
-  deriveBlazeColors,
+  AVATAR_BASE_COLORS,
+  avatarBaseColor,
+  deriveAvatarColors,
   hexToHsv,
   hsvToHex,
   type Hsv,
   recolorPixels,
 } from '@/utils/avatarColors'
 
-const ASSET_BASE = `${import.meta.env.BASE_URL}assets/characters/blaze`
+const ASSET_DIR = `${import.meta.env.BASE_URL}assets/characters`
 const PREVIEW_FRAME = 'idle_0'
+const EYES_FRAME = `default_${PREVIEW_FRAME}`
 const CONTEXT_OPTIONS: CanvasRenderingContext2DSettings = { willReadFrequently: true }
 const FIELDS = ['nickname', 'avatar_colors']
 const CHANNELS = [
@@ -25,20 +26,23 @@ const CHANNELS = [
   { key: 'v', label: '명도' },
 ] as const
 
-type AsepriteFrame = { filename: string; frame: { x: number; y: number; w: number; h: number } }
+type Rect = { x: number; y: number; w: number; h: number }
+type AsepriteFrame = { filename: string; frame: Rect }
+type SheetFrame = { image: HTMLImageElement; frame: Rect }
 
 const auth = useAuthStore()
 const router = useRouter()
 
 const savedNickname = computed(() => auth.user?.nickname ?? null)
 const nickname = ref(savedNickname.value ?? '')
-const color = ref<Hsv>(hexToHsv(blazeBaseColor(BLAZE_BASE_COLORS)))
-const colors = computed(() => deriveBlazeColors(hsvToHex(color.value)))
+const color = ref<Hsv>(hexToHsv(avatarBaseColor(AVATAR_BASE_COLORS)))
+const colors = computed(() => deriveAvatarColors(hsvToHex(color.value)))
 const errors = ref<FieldErrors>({})
 const submitting = ref(false)
 
 const canvas = ref<HTMLCanvasElement | null>(null)
 let basePixels: ImageData | null = null
+let eyes: SheetFrame | null = null
 
 function drawPreview() {
   const ctx = canvas.value?.getContext('2d', CONTEXT_OPTIONS)
@@ -46,11 +50,15 @@ function drawPreview() {
   const img = new ImageData(new Uint8ClampedArray(basePixels.data), basePixels.width, basePixels.height)
   recolorPixels(img.data, colors.value)
   ctx.putImageData(img, 0, 0)
+  if (eyes) {
+    const { image, frame } = eyes
+    ctx.drawImage(image, frame.x, frame.y, frame.w, frame.h, 0, 0, frame.w, frame.h)
+  }
 }
 
-async function loadPreview() {
+async function loadSheetFrame(name: string, filename: string): Promise<SheetFrame> {
   const [frames, image] = await Promise.all([
-    fetch(`${ASSET_BASE}.json`).then((response) => {
+    fetch(`${ASSET_DIR}/${name}.json`).then((response) => {
       if (!response.ok) throw new Error(`preview frames ${response.status}`)
       return response.json() as Promise<{ frames: AsepriteFrame[] }>
     }),
@@ -58,17 +66,28 @@ async function loadPreview() {
       const img = new Image()
       img.onload = () => resolve(img)
       img.onerror = reject
-      img.src = `${ASSET_BASE}.png`
+      img.src = `${ASSET_DIR}/${name}.png`
     }),
   ])
-  const frame = frames.frames.find((f) => f.filename === PREVIEW_FRAME)?.frame
+  const frame = frames.frames.find((f) => f.filename === filename)?.frame
+  if (!frame) throw new Error(`preview frame ${filename} not found`)
+  return { image, frame }
+}
+
+async function loadPreview() {
+  const [body, eyesFrame] = await Promise.all([
+    loadSheetFrame('chick', PREVIEW_FRAME),
+    loadSheetFrame('chick_eyes', EYES_FRAME),
+  ])
   const el = canvas.value
   const ctx = el?.getContext('2d', CONTEXT_OPTIONS)
-  if (!frame || !el || !ctx) return
+  if (!el || !ctx) return
+  const { image, frame } = body
   el.width = frame.w
   el.height = frame.h
   ctx.drawImage(image, frame.x, frame.y, frame.w, frame.h, 0, 0, frame.w, frame.h)
   basePixels = ctx.getImageData(0, 0, frame.w, frame.h)
+  eyes = eyesFrame
   drawPreview()
 }
 
@@ -107,7 +126,7 @@ async function logout() {
   <form class="card avatar-card" @submit.prevent="submit">
     <h1>아바타 만들기</h1>
     <div class="preview">
-      <canvas ref="canvas" width="128" height="128" />
+      <canvas ref="canvas" width="256" height="256" />
     </div>
     <div class="swatches">
       <span v-for="(swatch, i) in colors" :key="i" class="swatch" :style="{ background: swatch }" />
@@ -148,8 +167,8 @@ async function logout() {
 }
 
 .preview canvas {
-  width: 192px;
-  height: 192px;
+  width: 256px;
+  height: 256px;
   image-rendering: pixelated;
 }
 

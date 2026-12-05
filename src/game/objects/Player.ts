@@ -1,18 +1,21 @@
 import { GameObjects, Physics, type Scene, Scenes, type Types } from 'phaser'
 
 import { acquireAvatarTexture, releaseAvatarTexture } from '@/game/objects/bodyPalette'
-import { BLAZE_BASE_COLORS, isAvatarColors } from '@/utils/avatarColors'
+import { AVATAR_BASE_COLORS, isAvatarColors } from '@/utils/avatarColors'
 import { formatDuration } from '@/utils/duration'
 
-export const AVATARS = ['blaze'] as const
+export const AVATARS = ['chick'] as const
 export type AvatarKey = (typeof AVATARS)[number]
-const SCALE = 1
-const BODY_WIDTH = 44
-const BODY_HEIGHT = 20
-const BODY_OFFSET_X = 42
-const BODY_OFFSET_Y = 100
+export const EYES_KEY = 'chick_eyes'
+export const EXPRESSIONS = ['default', 'frown', 'x', 'cry', 'smile', 'angry', 'blank'] as const
+export type Expression = (typeof EXPRESSIONS)[number]
+const SCALE = 0.5
+const BODY_WIDTH = 80
+const BODY_HEIGHT = 24
+const BODY_OFFSET_X = 86
+const BODY_OFFSET_Y = 206
 const SPEED = 260
-const HEAD_TOP = 16
+const HEAD_TOP = 32
 const LABEL_GAP = 4
 const LABEL_STYLE: Types.GameObjects.Text.TextStyle = {
   fontFamily: 'system-ui, sans-serif',
@@ -58,10 +61,12 @@ export class Player extends GameObjects.Sprite {
   studyStartedAt: number | null = null
   readonly studyLabel: GameObjects.Text
   readonly nameLabel: GameObjects.Text
+  readonly eyes: GameObjects.Sprite
+  private currentExpression: Expression = 'default'
 
   readonly avatar: AvatarKey
   private textureKey: string
-  private currentColors: readonly string[] = BLAZE_BASE_COLORS
+  private currentColors: readonly string[] = AVATAR_BASE_COLORS
 
   constructor(scene: Scene, x: number, y: number, avatar: AvatarKey) {
     const textureKey = acquireAvatarTexture(scene, avatar)
@@ -76,13 +81,34 @@ export class Player extends GameObjects.Sprite {
     this.body.setCollideWorldBounds(true)
     createAsepriteAnims(this, avatar, textureKey)
     this.play('idle')
+    this.eyes = scene.add.sprite(x, y, EYES_KEY, 'default_idle_0').setScale(SCALE)
+    this.syncEyes()
     this.studyLabel = scene.add.text(x, y, '', LABEL_STYLE).setOrigin(0.5, 1).setVisible(false)
     this.nameLabel = scene.add.text(x, y, '', LABEL_STYLE).setOrigin(0.5, 1).setVisible(false)
     scene.events.on(Scenes.Events.POST_UPDATE, this.onPostUpdate, this)
   }
 
   private onPostUpdate() {
+    this.syncEyes()
     this.updateLabels()
+  }
+
+  private syncEyes() {
+    this.eyes
+      .setPosition(this.x, this.y)
+      .setFrame(`${this.currentExpression}_${this.frame.name}`)
+      .setFlipX(this.flipX)
+      .setDepth(this.depth)
+      .setVisible(this.visible)
+  }
+
+  get expression() {
+    return this.currentExpression
+  }
+
+  setExpression(expression: Expression) {
+    this.currentExpression = expression
+    this.syncEyes()
   }
 
   setDisplayName(name: string) {
@@ -127,7 +153,7 @@ export class Player extends GameObjects.Sprite {
   }
 
   setColors(colors?: readonly string[]) {
-    this.currentColors = isAvatarColors(colors) ? colors.map((c) => c.toLowerCase()) : BLAZE_BASE_COLORS
+    this.currentColors = isAvatarColors(colors) ? colors.map((c) => c.toLowerCase()) : AVATAR_BASE_COLORS
     const prevKey = this.textureKey
     const nextKey = acquireAvatarTexture(this.scene, this.avatar, colors)
     if (nextKey === prevKey) {
@@ -144,6 +170,7 @@ export class Player extends GameObjects.Sprite {
   override destroy(fromScene?: boolean) {
     const scene = this.scene
     scene?.events.off(Scenes.Events.POST_UPDATE, this.onPostUpdate, this)
+    this.eyes.destroy()
     this.studyLabel.destroy()
     this.nameLabel.destroy()
     super.destroy(fromScene)

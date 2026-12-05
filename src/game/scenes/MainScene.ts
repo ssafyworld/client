@@ -3,6 +3,8 @@ import { Input, Scene, Tilemaps, type Types } from 'phaser'
 import { EventBus } from '@/game/EventBus'
 import {
   AVATARS,
+  type Expression,
+  EYES_KEY,
   Player,
   PLAYER_COLORS,
   PLAYER_NAME,
@@ -13,6 +15,7 @@ import {
   STUDY_STOPPED,
 } from '@/game/objects/Player'
 import { COSTUME_SAVE, COSTUME_SAVE_SETTLED, CostumePanel } from '@/game/ui/CostumePanel'
+import { EXPRESSION_SELECT, ExpressionPanel } from '@/game/ui/ExpressionPanel'
 
 type WasdKeys = Record<'W' | 'A' | 'S' | 'D', Input.Keyboard.Key>
 type MoveKeys = Types.Input.Keyboard.CursorKeys & WasdKeys
@@ -45,6 +48,7 @@ export class MainScene extends Scene {
   private player?: Player
   private keys?: MoveKeys
   private costume?: CostumePanel
+  private expressions?: ExpressionPanel
   private savingCostume = false
   private studyRequest: 'start' | 'stop' | null = null
 
@@ -60,6 +64,7 @@ export class MainScene extends Scene {
     for (const avatar of AVATARS) {
       this.load.aseprite(avatar, `characters/${avatar}.png`, `characters/${avatar}.json`)
     }
+    this.load.aseprite(EYES_KEY, `characters/${EYES_KEY}.png`, `characters/${EYES_KEY}.json`)
   }
 
   create() {
@@ -80,7 +85,7 @@ export class MainScene extends Scene {
       spawnObject?.x !== undefined && spawnObject.y !== undefined
         ? { x: spawnObject.x, y: spawnObject.y }
         : findWalkablePoint(map, floor, walls)
-    this.player = new Player(this, spawn.x, spawn.y, 'blaze')
+    this.player = new Player(this, spawn.x, spawn.y, 'chick')
     this.physics.add.collider(this.player, walls)
     this.player.on(STUDY_STOP_REQUEST, () => this.requestStudy('stop'))
 
@@ -98,18 +103,28 @@ export class MainScene extends Scene {
       }
       keyboard.on('keydown-F', (event: KeyboardEvent) => {
         const player = this.player
-        if (!player || event.repeat || this.savingCostume || this.costume?.isOpen) return
+        if (!player || event.repeat || this.savingCostume || this.panelOpen) return
         if (player.studying) this.requestStudy('stop')
         else if (!player.moving) this.requestStudy('start')
       })
       keyboard.on('keydown-C', (event: KeyboardEvent) => {
         const player = this.player
         const costume = this.costume
-        if (!player || !costume || event.repeat || this.savingCostume) return
+        if (!player || !costume || event.repeat || this.savingCostume || this.expressions?.isOpen) return
         if (costume.isOpen) costume.close()
         else costume.open(player.colors)
       })
-      keyboard.on('keydown-ESC', () => this.costume?.close())
+      keyboard.on('keydown-E', (event: KeyboardEvent) => {
+        const player = this.player
+        const expressions = this.expressions
+        if (!player || !expressions || event.repeat || this.savingCostume || this.costume?.isOpen) return
+        if (expressions.isOpen) expressions.close()
+        else expressions.open(player.expression)
+      })
+      keyboard.on('keydown-ESC', () => {
+        this.costume?.close()
+        this.expressions?.close()
+      })
     }
 
     const title = this.add
@@ -121,17 +136,24 @@ export class MainScene extends Scene {
       .setOrigin(0.5, 0)
       .setScrollFactor(0)
 
-    const costume = new CostumePanel(this, this.scale.width / 2, this.scale.height / 2, 'blaze')
+    const costume = new CostumePanel(this, this.scale.width / 2, this.scale.height / 2, 'chick')
     costume.on(COSTUME_SAVE, (colors: string[]) => {
       this.savingCostume = true
       EventBus.emit(COSTUME_SAVE, colors)
     })
     this.costume = costume
 
-    camera.ignore([title, costume])
+    const expressions = new ExpressionPanel(this, this.scale.width / 2, this.scale.height / 2, 'chick')
+    expressions.on(EXPRESSION_SELECT, (expression: Expression) => {
+      this.player?.setExpression(expression)
+      expressions.close()
+    })
+    this.expressions = expressions
+
+    camera.ignore([title, costume, expressions])
     this.cameras
       .add(0, 0, this.scale.width, this.scale.height)
-      .ignore([floor, walls, this.player, this.player.studyLabel, this.player.nameLabel])
+      .ignore([floor, walls, this.player, this.player.eyes, this.player.studyLabel, this.player.nameLabel])
 
     const onPlayerColors = (colors?: readonly string[]) => this.player?.setColors(colors)
     const onStudyStarted = () => {
@@ -169,6 +191,10 @@ export class MainScene extends Scene {
     EventBus.emit('scene-ready', this)
   }
 
+  private get panelOpen() {
+    return Boolean(this.costume?.isOpen || this.expressions?.isOpen)
+  }
+
   private requestStudy(kind: 'start' | 'stop') {
     if (this.studyRequest) return
     this.studyRequest = kind
@@ -177,7 +203,7 @@ export class MainScene extends Scene {
 
   update() {
     if (!this.player || !this.keys) return
-    if (this.savingCostume || this.costume?.isOpen || this.studyRequest === 'start') {
+    if (this.savingCostume || this.panelOpen || this.studyRequest === 'start') {
       this.player.move({ dx: 0, dy: 0 })
       return
     }
