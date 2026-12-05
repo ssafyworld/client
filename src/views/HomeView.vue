@@ -4,8 +4,17 @@ import { useRouter } from 'vue-router'
 
 import PhaserGame from '@/components/PhaserGame.vue'
 import { ApiError } from '@/api/http'
+import { studyApi } from '@/api/study'
 import { EventBus } from '@/game/EventBus'
-import { PLAYER_COLORS, PLAYER_NAME, STUDY_ENDED, STUDY_STOP } from '@/game/objects/Player'
+import {
+  PLAYER_COLORS,
+  PLAYER_NAME,
+  STUDY_START_FAILED,
+  STUDY_START_REQUEST,
+  STUDY_STARTED,
+  STUDY_STOP_REQUEST,
+  STUDY_STOPPED,
+} from '@/game/objects/Player'
 import { COSTUME_SAVE, COSTUME_SAVE_SETTLED } from '@/game/ui/CostumePanel'
 import { useAuthStore } from '@/stores/auth'
 import { useStudyStore } from '@/stores/study'
@@ -20,6 +29,7 @@ const error = ref('')
 const savingCostume = ref(false)
 const toast = ref('')
 let toastTimer: ReturnType<typeof setTimeout> | undefined
+let stopping: Promise<void> | null = null
 const displayName = computed(() => auth.user?.nickname ?? '')
 
 const avatarColors = computed(() => auth.user?.avatar_colors ?? undefined)
@@ -58,21 +68,71 @@ async function saveCostume(colors: string[]) {
   }
 }
 
+async function loadStudyStats() {
+  try {
+    study.setStats(await studyApi.get())
+  } catch {
+    showToast('공부 시간을 불러오지 못했습니다.')
+  }
+}
+
+async function startStudy() {
+  try {
+    study.setStats(await studyApi.start())
+    study.studying = true
+    EventBus.emit(STUDY_STARTED)
+  } catch (startError) {
+    EventBus.emit(STUDY_START_FAILED)
+    showToast(startError instanceof ApiError ? startError.message : '서버에 연결할 수 없습니다.')
+  }
+}
+
+function stopStudy() {
+  stopping ??= studyApi
+    .stop()
+    .then(study.setStats)
+    .catch(() => showToast('공부 시간 저장에 실패했습니다.'))
+    .finally(() => {
+      study.studying = false
+      stopping = null
+      EventBus.emit(STUDY_STOPPED)
+    })
+  return stopping
+}
+
+function onPageHide() {
+  if (!study.studying) return
+  studyApi.stopOnUnload()
+  study.studying = false
+  EventBus.emit(STUDY_STOPPED)
+}
+
+function onPageShow(event: PageTransitionEvent) {
+  if (event.persisted) void loadStudyStats()
+}
+
 onMounted(() => {
-  EventBus.on(STUDY_ENDED, study.addStudyTime)
+  EventBus.on(STUDY_START_REQUEST, startStudy)
+  EventBus.on(STUDY_STOP_REQUEST, stopStudy)
   EventBus.on(COSTUME_SAVE, saveCostume)
+  window.addEventListener('pagehide', onPageHide)
+  window.addEventListener('pageshow', onPageShow)
+  void loadStudyStats()
 })
 onBeforeUnmount(() => {
-  EventBus.emit(STUDY_STOP)
-  EventBus.off(STUDY_ENDED, study.addStudyTime)
+  if (study.studying) void stopStudy()
+  EventBus.off(STUDY_START_REQUEST, startStudy)
+  EventBus.off(STUDY_STOP_REQUEST, stopStudy)
   EventBus.off(COSTUME_SAVE, saveCostume)
+  window.removeEventListener('pagehide', onPageHide)
+  window.removeEventListener('pageshow', onPageShow)
   clearTimeout(toastTimer)
 })
 
 async function logout() {
   if (savingCostume.value) return
   error.value = ''
-  EventBus.emit(STUDY_STOP)
+  if (study.studying) await stopStudy()
   try {
     await auth.logout()
     study.reset()

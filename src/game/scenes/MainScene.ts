@@ -1,7 +1,17 @@
 import { Input, Scene, Tilemaps, type Types } from 'phaser'
 
 import { EventBus } from '@/game/EventBus'
-import { AVATARS, Player, PLAYER_COLORS, PLAYER_NAME, STUDY_ENDED, STUDY_STOP } from '@/game/objects/Player'
+import {
+  AVATARS,
+  Player,
+  PLAYER_COLORS,
+  PLAYER_NAME,
+  STUDY_START_FAILED,
+  STUDY_START_REQUEST,
+  STUDY_STARTED,
+  STUDY_STOP_REQUEST,
+  STUDY_STOPPED,
+} from '@/game/objects/Player'
 import { COSTUME_SAVE, COSTUME_SAVE_SETTLED, CostumePanel } from '@/game/ui/CostumePanel'
 
 type WasdKeys = Record<'W' | 'A' | 'S' | 'D', Input.Keyboard.Key>
@@ -36,6 +46,7 @@ export class MainScene extends Scene {
   private keys?: MoveKeys
   private costume?: CostumePanel
   private savingCostume = false
+  private studyRequest: 'start' | 'stop' | null = null
 
   constructor() {
     super('MainScene')
@@ -71,7 +82,7 @@ export class MainScene extends Scene {
         : findWalkablePoint(map, floor, walls)
     this.player = new Player(this, spawn.x, spawn.y, 'blaze')
     this.physics.add.collider(this.player, walls)
-    this.player.on(STUDY_ENDED, (elapsedMs: number) => EventBus.emit(STUDY_ENDED, elapsedMs))
+    this.player.on(STUDY_STOP_REQUEST, () => this.requestStudy('stop'))
 
     const camera = this.cameras.main
     camera.setBackgroundColor('#323a50')
@@ -88,8 +99,8 @@ export class MainScene extends Scene {
       keyboard.on('keydown-F', (event: KeyboardEvent) => {
         const player = this.player
         if (!player || event.repeat || this.savingCostume || this.costume?.isOpen) return
-        if (player.studying) player.stopStudy()
-        else player.startStudy()
+        if (player.studying) this.requestStudy('stop')
+        else if (!player.moving) this.requestStudy('start')
       })
       keyboard.on('keydown-C', (event: KeyboardEvent) => {
         const player = this.player
@@ -123,7 +134,17 @@ export class MainScene extends Scene {
       .ignore([floor, walls, this.player, this.player.studyLabel, this.player.nameLabel])
 
     const onPlayerColors = (colors?: readonly string[]) => this.player?.setColors(colors)
-    const onStudyStop = () => this.player?.stopStudy()
+    const onStudyStarted = () => {
+      this.studyRequest = null
+      this.player?.startStudy()
+    }
+    const onStudyStartFailed = () => {
+      this.studyRequest = null
+    }
+    const onStudyStopped = () => {
+      this.studyRequest = null
+      this.player?.stopStudy()
+    }
     const onPlayerName = (name: string) => this.player?.setDisplayName(name)
     const onCostumeSaveSettled = () => {
       this.savingCostume = false
@@ -131,11 +152,15 @@ export class MainScene extends Scene {
     const offEvents = () => {
       EventBus.off(COSTUME_SAVE_SETTLED, onCostumeSaveSettled)
       EventBus.off(PLAYER_COLORS, onPlayerColors)
-      EventBus.off(STUDY_STOP, onStudyStop)
+      EventBus.off(STUDY_STARTED, onStudyStarted)
+      EventBus.off(STUDY_START_FAILED, onStudyStartFailed)
+      EventBus.off(STUDY_STOPPED, onStudyStopped)
       EventBus.off(PLAYER_NAME, onPlayerName)
     }
     EventBus.on(PLAYER_COLORS, onPlayerColors)
-    EventBus.on(STUDY_STOP, onStudyStop)
+    EventBus.on(STUDY_STARTED, onStudyStarted)
+    EventBus.on(STUDY_START_FAILED, onStudyStartFailed)
+    EventBus.on(STUDY_STOPPED, onStudyStopped)
     EventBus.on(PLAYER_NAME, onPlayerName)
     EventBus.on(COSTUME_SAVE_SETTLED, onCostumeSaveSettled)
     this.events.once('shutdown', offEvents)
@@ -144,9 +169,15 @@ export class MainScene extends Scene {
     EventBus.emit('scene-ready', this)
   }
 
+  private requestStudy(kind: 'start' | 'stop') {
+    if (this.studyRequest) return
+    this.studyRequest = kind
+    EventBus.emit(kind === 'start' ? STUDY_START_REQUEST : STUDY_STOP_REQUEST)
+  }
+
   update() {
     if (!this.player || !this.keys) return
-    if (this.savingCostume || this.costume?.isOpen) {
+    if (this.savingCostume || this.costume?.isOpen || this.studyRequest === 'start') {
       this.player.move({ dx: 0, dy: 0 })
       return
     }
