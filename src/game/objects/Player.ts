@@ -7,6 +7,8 @@ import { formatDuration } from '@/utils/duration'
 export const AVATARS = ['chick'] as const
 export type AvatarKey = (typeof AVATARS)[number]
 export const EYES_KEY = 'chick_eyes'
+export const STUDY_KEY = 'chick_study'
+export const STUDY_EYES_KEY = 'chick_study_eyes'
 export const EXPRESSIONS = ['default', 'frown', 'x', 'cry', 'smile', 'angry', 'blank'] as const
 export type Expression = (typeof EXPRESSIONS)[number]
 const SCALE = 0.5
@@ -66,6 +68,7 @@ export class Player extends GameObjects.Sprite {
 
   readonly avatar: AvatarKey
   private textureKey: string
+  private studyTextureKey: string
   private currentColors: readonly string[] = AVATAR_BASE_COLORS
 
   constructor(scene: Scene, x: number, y: number, avatar: AvatarKey) {
@@ -73,6 +76,7 @@ export class Player extends GameObjects.Sprite {
     super(scene, x, y, textureKey, 'idle_0')
     this.avatar = avatar
     this.textureKey = textureKey
+    this.studyTextureKey = acquireAvatarTexture(scene, STUDY_KEY)
     scene.add.existing(this)
     scene.physics.add.existing(this)
     this.setScale(SCALE)
@@ -80,6 +84,7 @@ export class Player extends GameObjects.Sprite {
     this.body.setOffset(BODY_OFFSET_X, BODY_OFFSET_Y)
     this.body.setCollideWorldBounds(true)
     createAsepriteAnims(this, avatar, textureKey)
+    createAsepriteAnims(this, STUDY_KEY, this.studyTextureKey)
     this.play('idle')
     this.eyes = scene.add.sprite(x, y, EYES_KEY, 'default_idle_0').setScale(SCALE)
     this.syncEyes()
@@ -94,9 +99,12 @@ export class Player extends GameObjects.Sprite {
   }
 
   private syncEyes() {
+    const eyesKey = this.texture.key === this.studyTextureKey ? STUDY_EYES_KEY : EYES_KEY
+    const eyesFrame = `${this.currentExpression}_${this.frame.name}`
+    if (this.eyes.texture.key === eyesKey) this.eyes.setFrame(eyesFrame)
+    else this.eyes.setTexture(eyesKey, eyesFrame)
     this.eyes
       .setPosition(this.x, this.y)
-      .setFrame(`${this.currentExpression}_${this.frame.name}`)
       .setFlipX(this.flipX)
       .setDepth(this.depth)
       .setVisible(this.visible)
@@ -124,12 +132,20 @@ export class Player extends GameObjects.Sprite {
     if (this.studying) return
     this.studyStartedAt = now
     this.studyLabel.setVisible(true)
+    this.playCurrentAnimation()
     this.updateLabels(now)
   }
 
   stopStudy() {
+    if (!this.studying) return
     this.studyStartedAt = null
     this.studyLabel.setVisible(false)
+    this.playCurrentAnimation()
+  }
+
+  private playCurrentAnimation() {
+    if (this.studying) this.play('study')
+    else this.play(this.moving ? 'walk' : 'idle')
   }
 
   private updateLabels(now = Date.now()) {
@@ -160,11 +176,15 @@ export class Player extends GameObjects.Sprite {
       releaseAvatarTexture(this.scene, nextKey)
       return
     }
+    const prevStudyKey = this.studyTextureKey
+    const nextStudyKey = acquireAvatarTexture(this.scene, STUDY_KEY, colors)
     this.textureKey = nextKey
-    this.setTexture(nextKey, 'idle_0')
+    this.studyTextureKey = nextStudyKey
     createAsepriteAnims(this, this.avatar, nextKey)
-    this.play(this.moving ? 'walk' : 'idle')
+    createAsepriteAnims(this, STUDY_KEY, this.studyTextureKey)
+    this.playCurrentAnimation()
     releaseAvatarTexture(this.scene, prevKey)
+    releaseAvatarTexture(this.scene, prevStudyKey)
   }
 
   override destroy(fromScene?: boolean) {
@@ -174,7 +194,10 @@ export class Player extends GameObjects.Sprite {
     this.studyLabel.destroy()
     this.nameLabel.destroy()
     super.destroy(fromScene)
-    if (scene) releaseAvatarTexture(scene, this.textureKey)
+    if (scene) {
+      releaseAvatarTexture(scene, this.textureKey)
+      releaseAvatarTexture(scene, this.studyTextureKey)
+    }
   }
 
   move({ dx, dy }: MoveInput) {
@@ -187,7 +210,7 @@ export class Player extends GameObjects.Sprite {
     } else {
       this.body.setVelocity(0, 0)
     }
-    this.play(this.moving ? 'walk' : 'idle', true)
+    if (!this.studying) this.play(this.moving ? 'walk' : 'idle', true)
     this.setFlipX(this.facing === 'left')
   }
 }

@@ -8,6 +8,8 @@ import {
   Player,
   PLAYER_COLORS,
   PLAYER_NAME,
+  STUDY_EYES_KEY,
+  STUDY_KEY,
   STUDY_START_FAILED,
   STUDY_START_REQUEST,
   STUDY_STARTED,
@@ -64,7 +66,9 @@ export class MainScene extends Scene {
     for (const avatar of AVATARS) {
       this.load.aseprite(avatar, `characters/${avatar}.png`, `characters/${avatar}.json`)
     }
-    this.load.aseprite(EYES_KEY, `characters/${EYES_KEY}.png`, `characters/${EYES_KEY}.json`)
+    for (const key of [EYES_KEY, STUDY_KEY, STUDY_EYES_KEY]) {
+      this.load.aseprite(key, `characters/${key}.png`, `characters/${key}.json`)
+    }
   }
 
   create() {
