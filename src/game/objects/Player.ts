@@ -1,6 +1,7 @@
 import { GameObjects, Physics, type Scene, Scenes, type Types } from 'phaser'
 
 import { acquireAvatarTexture, releaseAvatarTexture } from '@/game/objects/bodyPalette'
+import { ChatBubbles } from '@/game/objects/ChatBubbles'
 import { AVATAR_BASE_COLORS, isAvatarColors } from '@/utils/avatarColors'
 import { formatDuration } from '@/utils/duration'
 
@@ -71,6 +72,7 @@ export class Player extends GameObjects.Sprite {
   readonly studyLabel: GameObjects.Text
   readonly nameLabel: GameObjects.Text
   readonly eyes: GameObjects.Sprite
+  readonly chatBubbles: ChatBubbles
   private currentExpression: Expression = 'default'
 
   readonly avatar: AvatarKey
@@ -97,6 +99,7 @@ export class Player extends GameObjects.Sprite {
     this.syncEyes()
     this.studyLabel = scene.add.text(x, y, '', LABEL_STYLE).setOrigin(0.5, 1).setVisible(false)
     this.nameLabel = scene.add.text(x, y, '', LABEL_STYLE).setOrigin(0.5, 1).setVisible(false)
+    this.chatBubbles = new ChatBubbles(scene)
     scene.events.on(Scenes.Events.POST_UPDATE, this.onPostUpdate, this)
   }
 
@@ -131,6 +134,11 @@ export class Player extends GameObjects.Sprite {
   setDisplayName(name: string) {
     this.nameLabel.setText(name).setVisible(name !== '')
     this.updateLabels()
+  }
+
+  say(text: string, now = Date.now()) {
+    this.chatBubbles.push(text, now)
+    this.updateLabels(now)
   }
 
   get studying() {
@@ -175,7 +183,7 @@ export class Player extends GameObjects.Sprite {
   }
 
   private updateLabels(now = Date.now()) {
-    if (!this.nameLabel.visible && !this.studying) return
+    if (!this.nameLabel.visible && !this.studying && this.chatBubbles.isEmpty) return
     const x = Math.round(this.x)
     let bottom = Math.round(this.y - this.displayHeight / 2 + HEAD_TOP * this.scaleY - LABEL_GAP)
     if (this.nameLabel.visible) {
@@ -188,7 +196,12 @@ export class Player extends GameObjects.Sprite {
       const text = startedAt === null ? REMOTE_STUDY_TEXT : formatDuration(now - startedAt)
       this.studyLabel.setText(text).setPosition(x, bottom)
       applyDepth(this.studyLabel, this.depth)
+      bottom -= this.studyLabel.height + LABEL_GAP
     }
+    this.chatBubbles.tick(now)
+    if (this.chatBubbles.isEmpty) return
+    this.chatBubbles.setPosition(x, bottom)
+    applyDepth(this.chatBubbles, this.depth)
   }
 
   get colors() {
@@ -220,6 +233,7 @@ export class Player extends GameObjects.Sprite {
     this.eyes.destroy()
     this.studyLabel.destroy()
     this.nameLabel.destroy()
+    this.chatBubbles.destroy()
     super.destroy(fromScene)
     if (scene) {
       releaseAvatarTexture(scene, this.textureKey)

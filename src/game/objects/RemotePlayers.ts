@@ -50,6 +50,10 @@ export class RemotePlayers {
     this.apply(remote, snapshot)
   }
 
+  get(sessionId: string) {
+    return this.remotes.get(sessionId)?.player
+  }
+
   remove(sessionId: string) {
     const remote = this.remotes.get(sessionId)
     if (!remote) return
