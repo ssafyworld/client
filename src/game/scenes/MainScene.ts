@@ -1,6 +1,7 @@
 import { Input, Scene, Tilemaps, type Types } from 'phaser'
 
 import { EventBus } from '@/game/EventBus'
+import { BUBBLE_KEY } from '@/game/objects/ChatBubbles'
 import {
   AVATARS,
   type Expression,
@@ -23,9 +24,11 @@ import {
   CHAT_FOCUS,
   getPlayers,
   getSelfSessionId,
+  type ChatMessage,
   type PlayerSnapshot,
   sendExpression,
   sendMove,
+  WORLD_CHAT,
   WORLD_CORRECTION,
   WORLD_PLAYER_ADD,
   WORLD_PLAYER_CHANGE,
@@ -80,6 +83,7 @@ export class MainScene extends Scene {
     this.load.tilemapTiledJSON('test-map', 'maps/test.tmj')
     this.load.image('test-tiles', 'tiles/test-tiles.png')
     this.load.image('window', 'ui/window.png')
+    this.load.atlas(BUBBLE_KEY, 'ui/bubble.png', 'ui/bubble.json')
     for (const avatar of AVATARS) {
       this.load.aseprite(avatar, `characters/${avatar}.png`, `characters/${avatar}.json`)
     }
@@ -174,10 +178,10 @@ export class MainScene extends Scene {
 
     camera.ignore([title, costume, expressions])
     const uiCamera = this.cameras.add(0, 0, this.scale.width, this.scale.height)
-    uiCamera.ignore([floor, walls, this.player, this.player.eyes, this.player.studyLabel, this.player.nameLabel])
+    uiCamera.ignore([floor, walls, this.player, this.player.eyes, this.player.studyLabel, this.player.nameLabel, this.player.chatBubbles])
 
     const remotes = new RemotePlayers(this, (remote) =>
-      uiCamera.ignore([remote, remote.eyes, remote.studyLabel, remote.nameLabel]),
+      uiCamera.ignore([remote, remote.eyes, remote.studyLabel, remote.nameLabel, remote.chatBubbles]),
     )
     this.remotes = remotes
     const onWorldAdd = (snapshot: PlayerSnapshot) => {
@@ -199,6 +203,11 @@ export class MainScene extends Scene {
     EventBus.on(WORLD_CORRECTION, onWorldCorrection)
     const onChatFocus = () => this.input.keyboard?.resetKeys()
     EventBus.on(CHAT_FOCUS, onChatFocus)
+    const onWorldChat = ({ sessionId, text }: ChatMessage) => {
+      const speaker = sessionId === getSelfSessionId() ? this.player : remotes.get(sessionId)
+      speaker?.say(text)
+    }
+    EventBus.on(WORLD_CHAT, onWorldChat)
     for (const snapshot of getPlayers()) onWorldAdd(snapshot)
 
     const onPlayerColors = (colors?: readonly string[]) => this.player?.setColors(colors)
@@ -223,6 +232,7 @@ export class MainScene extends Scene {
       EventBus.off(WORLD_PLAYER_REMOVE, onWorldRemove)
       EventBus.off(WORLD_CORRECTION, onWorldCorrection)
       EventBus.off(CHAT_FOCUS, onChatFocus)
+      EventBus.off(WORLD_CHAT, onWorldChat)
       remotes.clear()
       EventBus.off(COSTUME_SAVE_SETTLED, onCostumeSaveSettled)
       EventBus.off(PLAYER_COLORS, onPlayerColors)
