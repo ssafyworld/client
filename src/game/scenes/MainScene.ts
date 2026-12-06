@@ -16,13 +16,27 @@ import {
   STUDY_STOP_REQUEST,
   STUDY_STOPPED,
 } from '@/game/objects/Player'
+import { RemotePlayers } from '@/game/objects/RemotePlayers'
 import { COSTUME_SAVE, COSTUME_SAVE_SETTLED, CostumePanel } from '@/game/ui/CostumePanel'
 import { EXPRESSION_SELECT, ExpressionPanel } from '@/game/ui/ExpressionPanel'
+import {
+  CHAT_FOCUS,
+  getPlayers,
+  getSelfSessionId,
+  type PlayerSnapshot,
+  sendExpression,
+  sendMove,
+  WORLD_CORRECTION,
+  WORLD_PLAYER_ADD,
+  WORLD_PLAYER_CHANGE,
+  WORLD_PLAYER_REMOVE,
+} from '@/realtime/world'
 
 type WasdKeys = Record<'W' | 'A' | 'S' | 'D', Input.Keyboard.Key>
 type MoveKeys = Types.Input.Keyboard.CursorKeys & WasdKeys
 
 const CAMERA_ZOOM = 1
+const MOVE_SEND_INTERVAL_MS = 1000 / 15
 
 function findWalkablePoint(
   map: Tilemaps.Tilemap,
@@ -53,6 +67,9 @@ export class MainScene extends Scene {
   private expressions?: ExpressionPanel
   private savingCostume = false
   private studyRequest: 'start' | 'stop' | null = null
+  private remotes?: RemotePlayers
+  private lastMoveSentAt = 0
+  private lastMoveWasActive = false
 
   constructor() {
     super('MainScene')
@@ -150,14 +167,39 @@ export class MainScene extends Scene {
     const expressions = new ExpressionPanel(this, this.scale.width / 2, this.scale.height / 2, 'chick')
     expressions.on(EXPRESSION_SELECT, (expression: Expression) => {
       this.player?.setExpression(expression)
+      sendExpression(expression)
       expressions.close()
     })
     this.expressions = expressions
 
     camera.ignore([title, costume, expressions])
-    this.cameras
-      .add(0, 0, this.scale.width, this.scale.height)
-      .ignore([floor, walls, this.player, this.player.eyes, this.player.studyLabel, this.player.nameLabel])
+    const uiCamera = this.cameras.add(0, 0, this.scale.width, this.scale.height)
+    uiCamera.ignore([floor, walls, this.player, this.player.eyes, this.player.studyLabel, this.player.nameLabel])
+
+    const remotes = new RemotePlayers(this, (remote) =>
+      uiCamera.ignore([remote, remote.eyes, remote.studyLabel, remote.nameLabel]),
+    )
+    this.remotes = remotes
+    const onWorldAdd = (snapshot: PlayerSnapshot) => {
+      if (snapshot.sessionId === getSelfSessionId()) {
+        this.player?.body.reset(snapshot.x, snapshot.y)
+        if (this.player && this.player.expression !== snapshot.expression) sendExpression(this.player.expression)
+      } else remotes.upsert(snapshot)
+    }
+    const onWorldChange = (snapshot: PlayerSnapshot) => {
+      if (snapshot.sessionId !== getSelfSessionId()) remotes.upsert(snapshot)
+    }
+    const onWorldRemove = (sessionId: string) => remotes.remove(sessionId)
+    const onWorldCorrection = ({ x, y }: { x: number; y: number }) => {
+      this.player?.body.reset(x, y)
+    }
+    EventBus.on(WORLD_PLAYER_ADD, onWorldAdd)
+    EventBus.on(WORLD_PLAYER_CHANGE, onWorldChange)
+    EventBus.on(WORLD_PLAYER_REMOVE, onWorldRemove)
+    EventBus.on(WORLD_CORRECTION, onWorldCorrection)
+    const onChatFocus = () => this.input.keyboard?.resetKeys()
+    EventBus.on(CHAT_FOCUS, onChatFocus)
+    for (const snapshot of getPlayers()) onWorldAdd(snapshot)
 
     const onPlayerColors = (colors?: readonly string[]) => this.player?.setColors(colors)
     const onStudyStarted = () => {
@@ -176,6 +218,12 @@ export class MainScene extends Scene {
       this.savingCostume = false
     }
     const offEvents = () => {
+      EventBus.off(WORLD_PLAYER_ADD, onWorldAdd)
+      EventBus.off(WORLD_PLAYER_CHANGE, onWorldChange)
+      EventBus.off(WORLD_PLAYER_REMOVE, onWorldRemove)
+      EventBus.off(WORLD_CORRECTION, onWorldCorrection)
+      EventBus.off(CHAT_FOCUS, onChatFocus)
+      remotes.clear()
       EventBus.off(COSTUME_SAVE_SETTLED, onCostumeSaveSettled)
       EventBus.off(PLAYER_COLORS, onPlayerColors)
       EventBus.off(STUDY_STARTED, onStudyStarted)
@@ -205,15 +253,32 @@ export class MainScene extends Scene {
     EventBus.emit(kind === 'start' ? STUDY_START_REQUEST : STUDY_STOP_REQUEST)
   }
 
-  update() {
+  update(time: number, delta: number) {
+    this.remotes?.update(delta)
     if (!this.player || !this.keys) return
     if (this.savingCostume || this.panelOpen || this.studyRequest === 'start') {
       this.player.move({ dx: 0, dy: 0 })
+    } else {
+      const k = this.keys
+      const dx = Number(k.right.isDown || k.D.isDown) - Number(k.left.isDown || k.A.isDown)
+      const dy = Number(k.down.isDown || k.S.isDown) - Number(k.up.isDown || k.W.isDown)
+      this.player.move({ dx, dy })
+    }
+    this.sendMotion(time)
+  }
+
+  private sendMotion(time: number) {
+    const player = this.player
+    if (!player) return
+    if (player.moving) {
+      if (time - this.lastMoveSentAt < MOVE_SEND_INTERVAL_MS) return
+      this.lastMoveSentAt = time
+      this.lastMoveWasActive = true
+    } else if (this.lastMoveWasActive) {
+      this.lastMoveWasActive = false
+    } else {
       return
     }
-    const k = this.keys
-    const dx = Number(k.right.isDown || k.D.isDown) - Number(k.left.isDown || k.A.isDown)
-    const dy = Number(k.down.isDown || k.S.isDown) - Number(k.up.isDown || k.W.isDown)
-    this.player.move({ dx, dy })
+    sendMove({ x: player.x, y: player.y, facing: player.facing, moving: player.moving })
   }
 }

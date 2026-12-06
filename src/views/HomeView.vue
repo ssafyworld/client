@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
+import ChatPanel from '@/components/ChatPanel.vue'
 import PhaserGame from '@/components/PhaserGame.vue'
 import { ApiError } from '@/api/http'
 import { studyApi } from '@/api/study'
@@ -16,6 +17,7 @@ import {
   STUDY_STOPPED,
 } from '@/game/objects/Player'
 import { COSTUME_SAVE, COSTUME_SAVE_SETTLED } from '@/game/ui/CostumePanel'
+import { connectWorld, disconnectWorld, sendPresenceRefresh } from '@/realtime/world'
 import { useAuthStore } from '@/stores/auth'
 import { useStudyStore } from '@/stores/study'
 import { formatDuration } from '@/utils/duration'
@@ -60,6 +62,7 @@ async function saveCostume(colors: string[]) {
   savingCostume.value = true
   try {
     await auth.setAvatarColors(colors)
+    sendPresenceRefresh()
   } catch (saveError) {
     showToast(saveError instanceof ApiError ? saveError.message : '서버에 연결할 수 없습니다.')
   } finally {
@@ -80,6 +83,7 @@ async function startStudy() {
   try {
     study.setStats(await studyApi.start())
     study.studying = true
+    sendPresenceRefresh()
     EventBus.emit(STUDY_STARTED)
   } catch (startError) {
     EventBus.emit(STUDY_START_FAILED)
@@ -94,6 +98,7 @@ function stopStudy() {
     .catch(() => showToast('공부 시간 저장에 실패했습니다.'))
     .finally(() => {
       study.studying = false
+      sendPresenceRefresh()
       stopping = null
       EventBus.emit(STUDY_STOPPED)
     })
@@ -118,9 +123,11 @@ onMounted(() => {
   window.addEventListener('pagehide', onPageHide)
   window.addEventListener('pageshow', onPageShow)
   void loadStudyStats()
+  void connectWorld()
 })
 onBeforeUnmount(() => {
   if (study.studying) void stopStudy()
+  void disconnectWorld()
   EventBus.off(STUDY_START_REQUEST, startStudy)
   EventBus.off(STUDY_STOP_REQUEST, stopStudy)
   EventBus.off(COSTUME_SAVE, saveCostume)
@@ -135,6 +142,7 @@ async function logout() {
   if (study.studying) await stopStudy()
   try {
     await auth.logout()
+    await disconnectWorld()
     study.reset()
     await router.push({ name: 'login' })
   } catch {
@@ -158,6 +166,7 @@ async function logout() {
       <span class="spinner" />
       <span>요청 중...</span>
     </div>
+    <ChatPanel v-if="auth.user" />
     <p v-if="toast" class="toast">{{ toast }}</p>
   </section>
 </template>
