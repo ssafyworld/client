@@ -67,6 +67,7 @@ export class Player extends GameObjects.Sprite {
   moving = false
   studyStartedAt: number | null = null
   private remoteStudying = false
+  private remoteStudyStartedAt: number | null = null
   readonly studyLabel: GameObjects.Text
   readonly nameLabel: GameObjects.Text
   readonly eyes: GameObjects.Sprite
@@ -136,11 +137,13 @@ export class Player extends GameObjects.Sprite {
     return this.studyStartedAt !== null || this.remoteStudying
   }
 
-  setRemoteStudying(studying: boolean) {
-    if (this.remoteStudying === studying) return
-    this.remoteStudying = studying
-    this.studyLabel.setVisible(this.studying)
-    this.playCurrentAnimation()
+  setRemoteStudying(studying: boolean, startedAt: number | null = null) {
+    this.remoteStudyStartedAt = studying ? startedAt : null
+    if (this.remoteStudying !== studying) {
+      this.remoteStudying = studying
+      this.studyLabel.setVisible(this.studying)
+      this.playCurrentAnimation()
+    }
     this.updateLabels()
   }
 
@@ -181,7 +184,8 @@ export class Player extends GameObjects.Sprite {
       bottom -= this.nameLabel.height + LABEL_GAP
     }
     if (this.studying) {
-      const text = this.studyStartedAt === null ? REMOTE_STUDY_TEXT : formatDuration(now - this.studyStartedAt)
+      const startedAt = this.studyStartedAt ?? this.remoteStudyStartedAt
+      const text = startedAt === null ? REMOTE_STUDY_TEXT : formatDuration(now - startedAt)
       this.studyLabel.setText(text).setPosition(x, bottom)
       applyDepth(this.studyLabel, this.depth)
     }
