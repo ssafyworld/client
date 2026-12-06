@@ -44,6 +44,10 @@ type AsepriteJson = {
   meta: { frameTags: { name: string; from: number; to: number }[] }
 }
 
+function applyDepth(target: { depth: number; setDepth(value: number): unknown }, depth: number) {
+  if (target.depth !== depth) target.setDepth(depth)
+}
+
 function createAsepriteAnims(sprite: GameObjects.Sprite, jsonKey: string, textureKey: string) {
   const data = sprite.scene.cache.json.get(jsonKey) as AsepriteJson
   for (const tag of data.meta.frameTags) {
@@ -95,7 +99,12 @@ export class Player extends GameObjects.Sprite {
     scene.events.on(Scenes.Events.POST_UPDATE, this.onPostUpdate, this)
   }
 
+  private feetY() {
+    return this.y + (BODY_OFFSET_Y + BODY_HEIGHT - this.height / 2) * this.scaleY
+  }
+
   private onPostUpdate() {
+    applyDepth(this, this.feetY())
     this.syncEyes()
     this.updateLabels()
   }
@@ -105,11 +114,8 @@ export class Player extends GameObjects.Sprite {
     const eyesFrame = `${this.currentExpression}_${this.frame.name}`
     if (this.eyes.texture.key === eyesKey) this.eyes.setFrame(eyesFrame)
     else this.eyes.setTexture(eyesKey, eyesFrame)
-    this.eyes
-      .setPosition(this.x, this.y)
-      .setFlipX(this.flipX)
-      .setDepth(this.depth)
-      .setVisible(this.visible)
+    this.eyes.setPosition(this.x, this.y).setFlipX(this.flipX).setVisible(this.visible)
+    applyDepth(this.eyes, this.depth)
   }
 
   get expression() {
@@ -170,12 +176,14 @@ export class Player extends GameObjects.Sprite {
     const x = Math.round(this.x)
     let bottom = Math.round(this.y - this.displayHeight / 2 + HEAD_TOP * this.scaleY - LABEL_GAP)
     if (this.nameLabel.visible) {
-      this.nameLabel.setPosition(x, bottom).setDepth(this.depth + 1)
+      this.nameLabel.setPosition(x, bottom)
+      applyDepth(this.nameLabel, this.depth)
       bottom -= this.nameLabel.height + LABEL_GAP
     }
     if (this.studying) {
       const text = this.studyStartedAt === null ? REMOTE_STUDY_TEXT : formatDuration(now - this.studyStartedAt)
-      this.studyLabel.setText(text).setPosition(x, bottom).setDepth(this.depth + 1)
+      this.studyLabel.setText(text).setPosition(x, bottom)
+      applyDepth(this.studyLabel, this.depth)
     }
   }
 
