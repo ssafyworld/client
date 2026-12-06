@@ -31,6 +31,7 @@ export interface PlayerSnapshot {
   facing: Facing
   moving: boolean
   studying: boolean
+  studyStartedAt: number | null
   expression: string
 }
 
@@ -60,6 +61,7 @@ interface PlayerSchema {
   facing: string
   moving: boolean
   studying: boolean
+  studyStartedAt: number
   expression: string
 }
 
@@ -106,6 +108,7 @@ function toSnapshot(sessionId: string, player: PlayerSchema): PlayerSnapshot {
     facing: player.facing === 'left' ? 'left' : 'right',
     moving: player.moving,
     studying: player.studying,
+    studyStartedAt: player.studyStartedAt > 0 ? player.studyStartedAt : null,
     expression: player.expression,
   }
 }

@@ -87,7 +87,13 @@ export class RemotePlayers {
     remote.applied = snapshot
     if (!previous || previous.nickname !== snapshot.nickname) player.setDisplayName(snapshot.nickname)
     if (!previous || previous.colors.join() !== snapshot.colors.join()) player.setColors(snapshot.colors)
-    if (!previous || previous.studying !== snapshot.studying) player.setRemoteStudying(snapshot.studying)
+    if (
+      !previous ||
+      previous.studying !== snapshot.studying ||
+      previous.studyStartedAt !== snapshot.studyStartedAt
+    ) {
+      player.setRemoteStudying(snapshot.studying, snapshot.studyStartedAt)
+    }
     if (!previous || previous.expression !== snapshot.expression) {
       player.setExpression(toExpression(snapshot.expression))
     }
