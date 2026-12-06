@@ -1,0 +1,288 @@
+import { Callbacks, ColyseusSDK, type Room } from '@colyseus/sdk'
+
+import { EventBus } from '@/game/EventBus'
+
+const ROOM_NAME = 'world'
+const TOKEN_KEY = 'ssafyworld.reconnectionToken'
+const RECONNECT_ATTEMPTS = 3
+const RECONNECT_RETRY_MS = 700
+
+export const WORLD_STATUS = 'world:status'
+export const WORLD_PLAYER_ADD = 'world:player-add'
+export const WORLD_PLAYER_CHANGE = 'world:player-change'
+export const WORLD_PLAYER_REMOVE = 'world:player-remove'
+export const WORLD_CORRECTION = 'world:correction'
+export const WORLD_CHAT = 'world:chat'
+export const WORLD_CHAT_REJECTED = 'world:chat-rejected'
+export const CHAT_FOCUS = 'chat:focus'
+
+export type WorldStatus = 'idle' | 'connecting' | 'online' | 'reconnecting' | 'rejected' | 'offline'
+
+export type Facing = 'left' | 'right'
+
+export interface PlayerSnapshot {
+  sessionId: string
+  nickname: string
+  colors: string[]
+  x: number
+  y: number
+  vx: number
+  vy: number
+  facing: Facing
+  moving: boolean
+  studying: boolean
+  expression: string
+}
+
+export interface ChatMessage {
+  sessionId: string
+  nickname: string
+  text: string
+  at: number
+}
+
+export type ChatRejectReason = 'rate-limited' | 'too-long' | 'empty' | 'invalid'
+
+export interface MoveMessage {
+  x: number
+  y: number
+  facing: Facing
+  moving: boolean
+}
+
+interface PlayerSchema {
+  nickname: string
+  colors: Iterable<string>
+  x: number
+  y: number
+  vx: number
+  vy: number
+  facing: string
+  moving: boolean
+  studying: boolean
+  expression: string
+}
+
+interface StateCallbacks {
+  onAdd: (
+    property: 'players',
+    handler: (player: PlayerSchema, sessionId: string) => void,
+    immediate?: boolean,
+  ) => () => void
+  onRemove: (property: 'players', handler: (player: PlayerSchema, sessionId: string) => void) => () => void
+  onChange: (instance: PlayerSchema, handler: () => void) => () => void
+}
+
+const REJECT_MESSAGES: Record<string, string> = {
+  'already-connected': '이미 다른 곳에서 접속 중입니다.',
+  unauthenticated: '로그인이 필요합니다.',
+  'origin-not-allowed': '허용되지 않은 주소입니다.',
+  'profile-required': '닉네임을 먼저 정해 주세요.',
+  'api-unavailable': '서버가 응답하지 않습니다.',
+}
+
+let sdk: ColyseusSDK | null = null
+let room: Room | null = null
+let status: WorldStatus = 'idle'
+let statusMessage = ''
+let generation = 0
+const players = new Map<string, PlayerSnapshot>()
+
+function setStatus(next: WorldStatus, message = '') {
+  status = next
+  statusMessage = message
+  EventBus.emit(WORLD_STATUS, next, message)
+}
+
+function toSnapshot(sessionId: string, player: PlayerSchema): PlayerSnapshot {
+  return {
+    sessionId,
+    nickname: player.nickname,
+    colors: Array.from(player.colors),
+    x: player.x,
+    y: player.y,
+    vx: player.vx,
+    vy: player.vy,
+    facing: player.facing === 'left' ? 'left' : 'right',
+    moving: player.moving,
+    studying: player.studying,
+    expression: player.expression,
+  }
+}
+
+function clearPlayers() {
+  for (const sessionId of Array.from(players.keys())) {
+    EventBus.emit(WORLD_PLAYER_REMOVE, sessionId)
+  }
+  players.clear()
+}
+
+function readToken() {
+  return sessionStorage.getItem(TOKEN_KEY)
+}
+
+function saveToken(joined: Room) {
+  sessionStorage.setItem(TOKEN_KEY, joined.reconnectionToken)
+}
+
+function clearToken() {
+  sessionStorage.removeItem(TOKEN_KEY)
+}
+
+function rejectionMessage(error: unknown) {
+  const raw = error instanceof Error ? error.message : ''
+  const key = Object.keys(REJECT_MESSAGES).find((code) => raw.includes(code))
+  return key ? REJECT_MESSAGES[key]! : '월드에 접속하지 못했습니다.'
+}
+
+function isRejection(error: unknown) {
+  const raw = error instanceof Error ? error.message : ''
+  return Object.keys(REJECT_MESSAGES).some((code) => raw.includes(code))
+}
+
+function wait(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+async function tryReconnect(client: ColyseusSDK, token: string, current: number) {
+  for (let attempt = 0; attempt < RECONNECT_ATTEMPTS; attempt++) {
+    if (current !== generation) return null
+    try {
+      return await client.reconnect(token)
+    } catch {
+      await wait(RECONNECT_RETRY_MS)
+    }
+  }
+  return null
+}
+
+function attach(joined: Room, current: number) {
+  room = joined
+  saveToken(joined)
+  clearPlayers()
+
+  joined.onMessage('correction', (position: { x: number; y: number }) => {
+    EventBus.emit(WORLD_CORRECTION, position)
+  })
+  joined.onMessage('chat', (message: ChatMessage) => {
+    EventBus.emit(WORLD_CHAT, message)
+  })
+  joined.onMessage('chat-rejected', (message: { reason: ChatRejectReason }) => {
+    EventBus.emit(WORLD_CHAT_REJECTED, message.reason)
+  })
+
+  const callbacks = Callbacks.get(joined as never) as unknown as StateCallbacks
+  callbacks.onAdd(
+    'players',
+    (player, sessionId) => {
+      const snapshot = toSnapshot(sessionId, player)
+      players.set(sessionId, snapshot)
+      EventBus.emit(WORLD_PLAYER_ADD, snapshot)
+      callbacks.onChange(player, () => {
+        const next = toSnapshot(sessionId, player)
+        players.set(sessionId, next)
+        EventBus.emit(WORLD_PLAYER_CHANGE, next)
+      })
+    },
+    true,
+  )
+  callbacks.onRemove('players', (_player, sessionId) => {
+    players.delete(sessionId)
+    EventBus.emit(WORLD_PLAYER_REMOVE, sessionId)
+  })
+
+  joined.onDrop(() => {
+    if (current === generation) setStatus('reconnecting')
+  })
+  joined.onReconnect(() => {
+    if (current !== generation) return
+    saveToken(joined)
+    setStatus('online')
+    sendPresenceRefresh()
+  })
+  joined.onLeave(() => {
+    if (current !== generation) return
+    room = null
+    clearPlayers()
+    clearToken()
+    setStatus('offline', '연결이 끊어졌습니다.')
+  })
+  joined.onError(() => {
+    if (current !== generation) return
+    clearPlayers()
+    setStatus('offline', '연결 오류가 발생했습니다.')
+  })
+
+  setStatus('online')
+  sendPresenceRefresh()
+}
+
+export async function connectWorld() {
+  if (status === 'connecting') return
+  if (room && status !== 'offline') return
+  if (room) {
+    const stale = room
+    room = null
+    void stale.leave().catch(() => undefined)
+  }
+  const current = ++generation
+  setStatus('connecting')
+  sdk ??= new ColyseusSDK(import.meta.env.VITE_REALTIME_URL)
+  const client = sdk
+
+  try {
+    const token = readToken()
+    let joined: Room | null = null
+    if (token) {
+      joined = await tryReconnect(client, token, current)
+      if (!joined) clearToken()
+    }
+    joined ??= await client.joinOrCreate(ROOM_NAME)
+    if (current !== generation) {
+      void joined.leave()
+      return
+    }
+    attach(joined, current)
+  } catch (error) {
+    if (current !== generation) return
+    setStatus(isRejection(error) ? 'rejected' : 'offline', rejectionMessage(error))
+  }
+}
+
+export async function disconnectWorld() {
+  generation++
+  const leaving = room
+  room = null
+  clearPlayers()
+  clearToken()
+  setStatus('idle')
+  if (leaving) await leaving.leave().catch(() => undefined)
+}
+
+export function getWorldStatus() {
+  return { status, message: statusMessage }
+}
+
+export function getSelfSessionId() {
+  return room?.sessionId ?? null
+}
+
+export function getPlayers(): PlayerSnapshot[] {
+  return Array.from(players.values())
+}
+
+export function sendMove(message: MoveMessage) {
+  room?.send('move', message)
+}
+
+export function sendExpression(expression: string) {
+  room?.send('expression', { expression })
+}
+
+export function sendChat(text: string) {
+  room?.send('chat', { text })
+}
+
+export function sendPresenceRefresh() {
+  room?.send('presence-refresh')
+}

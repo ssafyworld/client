@@ -17,6 +17,7 @@ const BODY_HEIGHT = 24
 const BODY_OFFSET_X = 86
 const BODY_OFFSET_Y = 206
 const SPEED = 260
+const REMOTE_STUDY_TEXT = '공부 중'
 const HEAD_TOP = 32
 const LABEL_GAP = 4
 const LABEL_STYLE: Types.GameObjects.Text.TextStyle = {
@@ -61,6 +62,7 @@ export class Player extends GameObjects.Sprite {
   facing: Facing = 'right'
   moving = false
   studyStartedAt: number | null = null
+  private remoteStudying = false
   readonly studyLabel: GameObjects.Text
   readonly nameLabel: GameObjects.Text
   readonly eyes: GameObjects.Sprite
@@ -125,7 +127,22 @@ export class Player extends GameObjects.Sprite {
   }
 
   get studying() {
-    return this.studyStartedAt !== null
+    return this.studyStartedAt !== null || this.remoteStudying
+  }
+
+  setRemoteStudying(studying: boolean) {
+    if (this.remoteStudying === studying) return
+    this.remoteStudying = studying
+    this.studyLabel.setVisible(this.studying)
+    this.playCurrentAnimation()
+    this.updateLabels()
+  }
+
+  setRemoteMotion(facing: Facing, moving: boolean) {
+    this.facing = facing
+    this.moving = moving
+    if (!this.studying) this.play(moving ? 'walk' : 'idle', true)
+    this.setFlipX(facing === 'left')
   }
 
   startStudy(now = Date.now()) {
@@ -149,18 +166,16 @@ export class Player extends GameObjects.Sprite {
   }
 
   private updateLabels(now = Date.now()) {
-    if (!this.nameLabel.visible && this.studyStartedAt === null) return
+    if (!this.nameLabel.visible && !this.studying) return
     const x = Math.round(this.x)
     let bottom = Math.round(this.y - this.displayHeight / 2 + HEAD_TOP * this.scaleY - LABEL_GAP)
     if (this.nameLabel.visible) {
       this.nameLabel.setPosition(x, bottom).setDepth(this.depth + 1)
       bottom -= this.nameLabel.height + LABEL_GAP
     }
-    if (this.studyStartedAt !== null) {
-      this.studyLabel
-        .setText(formatDuration(now - this.studyStartedAt))
-        .setPosition(x, bottom)
-        .setDepth(this.depth + 1)
+    if (this.studying) {
+      const text = this.studyStartedAt === null ? REMOTE_STUDY_TEXT : formatDuration(now - this.studyStartedAt)
+      this.studyLabel.setText(text).setPosition(x, bottom).setDepth(this.depth + 1)
     }
   }
 
