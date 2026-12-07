@@ -13,7 +13,6 @@ const form = reactive<SignupPayload>({
   username: '',
   password: '',
   real_name: '',
-  student_id: '',
   campus: '',
   class_number: '',
   mattermost_username: '',
@@ -23,7 +22,6 @@ const FIELDS = [
   'username',
   'password',
   'real_name',
-  'student_id',
   'campus',
   'class_number',
   'mattermost_username',
@@ -65,7 +63,7 @@ async function submit() {
   submitting.value = true
   errors.value = {}
   try {
-    await auth.signup(form)
+    await auth.signup({ ...form, class_number: form.class_number === '' ? null : form.class_number })
     await router.push({ name: 'avatar' })
   } catch (error) {
     errors.value = formErrors(error, FIELDS)
@@ -128,14 +126,9 @@ async function submit() {
       <p v-for="message in errors.real_name" :key="message" class="error">{{ message }}</p>
     </label>
     <label class="field">
-      학번
-      <input v-model="form.student_id" inputmode="numeric" maxlength="7" required />
-      <p v-for="message in errors.student_id" :key="message" class="error">{{ message }}</p>
-    </label>
-    <label class="field">
-      캠퍼스
-      <select v-model="form.campus" required>
-        <option value="" disabled>선택하세요</option>
+      캠퍼스 (선택)
+      <select v-model="form.campus">
+        <option value="">선택 안 함</option>
         <option v-for="campus in CAMPUS_OPTIONS" :key="campus.value" :value="campus.value">
           {{ campus.label }}
         </option>
@@ -143,8 +136,8 @@ async function submit() {
       <p v-for="message in errors.campus" :key="message" class="error">{{ message }}</p>
     </label>
     <label class="field">
-      반
-      <input v-model.number="form.class_number" type="number" min="1" required />
+      반 (선택)
+      <input v-model.number="form.class_number" type="number" min="1" />
       <p v-for="message in errors.class_number" :key="message" class="error">{{ message }}</p>
     </label>
     <p v-for="message in errors.form" :key="message" class="error">{{ message }}</p>

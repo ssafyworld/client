@@ -17,9 +17,8 @@ export interface Me {
   username: string
   nickname: string | null
   real_name: string
-  student_id: string
-  campus: Campus
-  class_number: number
+  campus: Campus | ''
+  class_number: number | null
   avatar_colors: string[] | null
   expression: string
   equipment: Equipment
@@ -34,9 +33,8 @@ export interface SignupPayload {
   username: string
   password: string
   real_name: string
-  student_id: string
   campus: Campus | ''
-  class_number: number | ''
+  class_number: number | '' | null
   mattermost_username: string
   verification_code: string
 }
