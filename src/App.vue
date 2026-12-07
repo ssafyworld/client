@@ -5,6 +5,11 @@
 </template>
 
 <style>
+@font-face {
+  font-family: 'Galmuri11';
+  src: url('/assets/fonts/Galmuri11.woff2') format('woff2');
+}
+
 * {
   box-sizing: border-box;
 }

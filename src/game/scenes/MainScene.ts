@@ -1,7 +1,9 @@
-import { Input, Scene, Tilemaps, type Types } from 'phaser'
+import { Input, Scene, Tilemaps } from 'phaser'
 
 import { DayNight } from '@/game/dayNight'
 import { EventBus } from '@/game/EventBus'
+import { HUD_STUDY_TOGGLE, hudInput } from '@/game/hud/hudState'
+import { getKeymap, KEYMAP_CHANGED } from '@/game/input/keymap'
 import { BUBBLE_KEY } from '@/game/objects/ChatBubbles'
 import {
   AVATARS,
@@ -21,14 +23,6 @@ import {
 } from '@/game/objects/Player'
 import { RemotePlayers } from '@/game/objects/RemotePlayers'
 import {
-  WARDROBE_ICONS,
-  WARDROBE_OPEN,
-  WARDROBE_SAVE,
-  WARDROBE_SAVE_SETTLED,
-  WardrobePanel,
-} from '@/game/ui/WardrobePanel'
-import type { AppearancePatch } from '@/api/auth'
-import {
   CHAT_FOCUS,
   type GameTime,
   getGameTime,
@@ -46,8 +40,7 @@ import {
   WORLD_PLAYER_REMOVE,
 } from '@/realtime/world'
 
-type WasdKeys = Record<'W' | 'A' | 'S' | 'D', Input.Keyboard.Key>
-type MoveKeys = Types.Input.Keyboard.CursorKeys & WasdKeys
+type MoveKeys = Record<'up' | 'down' | 'left' | 'right', Input.Keyboard.Key>
 
 const CAMERA_ZOOM = 1
 const MOVE_SEND_INTERVAL_MS = 1000 / 15
@@ -77,8 +70,6 @@ function findWalkablePoint(
 export class MainScene extends Scene {
   private player?: Player
   private keys?: MoveKeys
-  private wardrobe?: WardrobePanel
-  private savingWardrobe = false
   private studyRequest: 'start' | 'stop' | null = null
   private remotes?: RemotePlayers
   private dayNight?: DayNight
@@ -93,8 +84,6 @@ export class MainScene extends Scene {
     this.load.setPath(`${import.meta.env.BASE_URL}assets`)
     this.load.tilemapTiledJSON('test-map', 'maps/test.tmj')
     this.load.image('test-tiles', 'tiles/test-tiles.png')
-    this.load.image('window', 'ui/window.png')
-    for (const { key, path } of WARDROBE_ICONS) this.load.image(key, path)
     this.load.atlas(BUBBLE_KEY, 'ui/bubble.png', 'ui/bubble.json')
     for (const avatar of AVATARS) {
       this.load.aseprite(avatar, `characters/${avatar}.png`, `characters/${avatar}.json`)
@@ -132,49 +121,15 @@ export class MainScene extends Scene {
     camera.setZoom(CAMERA_ZOOM)
     camera.startFollow(this.player, true)
 
-    const keyboard = this.input.keyboard
-    if (keyboard) {
-      this.keys = {
-        ...keyboard.createCursorKeys(),
-        ...(keyboard.addKeys('W,A,S,D') as WasdKeys),
-      }
-      keyboard.on('keydown-F', (event: KeyboardEvent) => {
-        const player = this.player
-        if (!player || event.repeat || this.savingWardrobe || this.panelOpen) return
-        if (player.studying) this.requestStudy('stop')
-        else if (!player.moving) this.requestStudy('start')
-      })
-      keyboard.on('keydown-C', (event: KeyboardEvent) => {
-        if (!event.repeat) this.toggleWardrobe()
-      })
-      keyboard.on('keydown-ESC', () => this.wardrobe?.cancel())
-    }
-
-    const title = this.add
-      .text(this.scale.width / 2, 24, 'SSAFY WORLD', {
-        fontFamily: 'system-ui, sans-serif',
-        fontSize: '32px',
-        color: '#ffffff',
-      })
-      .setOrigin(0.5, 0)
-      .setScrollFactor(0)
-
-    const wardrobe = new WardrobePanel(this, this.scale.width / 2, this.scale.height / 2, 'chick')
-    wardrobe.on(WARDROBE_SAVE, (patch: AppearancePatch) => {
-      this.savingWardrobe = true
-      EventBus.emit(WARDROBE_SAVE, patch)
-    })
-    this.wardrobe = wardrobe
+    this.bindMoveKeys()
 
     const labelCamera = this.cameras.add(0, 0, this.scale.width, this.scale.height)
     labelCamera.setBounds(0, 0, map.widthInPixels, map.heightInPixels)
     labelCamera.setZoom(CAMERA_ZOOM)
     labelCamera.startFollow(this.player, true)
-    const uiCamera = this.cameras.add(0, 0, this.scale.width, this.scale.height)
 
-    camera.ignore([title, wardrobe, this.player.studyLabel, this.player.nameLabel, this.player.chatBubbles])
-    labelCamera.ignore([floor, walls, this.player, this.player.eyes, title, wardrobe])
-    uiCamera.ignore([floor, walls, this.player, this.player.eyes, this.player.studyLabel, this.player.nameLabel, this.player.chatBubbles])
+    camera.ignore([this.player.studyLabel, this.player.nameLabel, this.player.chatBubbles])
+    labelCamera.ignore([floor, walls, this.player, this.player.eyes])
 
     this.dayNight = new DayNight(this, camera, getGameTime())
 
@@ -182,7 +137,6 @@ export class MainScene extends Scene {
       const labels = [remote.studyLabel, remote.nameLabel, remote.chatBubbles]
       camera.ignore(labels)
       labelCamera.ignore([remote, remote.eyes])
-      uiCamera.ignore([remote, remote.eyes, ...labels])
     })
     this.remotes = remotes
     const onWorldAdd = (snapshot: PlayerSnapshot) => {
@@ -226,10 +180,13 @@ export class MainScene extends Scene {
       this.player?.stopStudy()
     }
     const onPlayerName = (name: string) => this.player?.setDisplayName(name)
-    const onWardrobeSaveSettled = () => {
-      this.savingWardrobe = false
+    const onStudyToggle = () => {
+      const player = this.player
+      if (!player) return
+      if (player.studying) this.requestStudy('stop')
+      else if (!player.moving) this.requestStudy('start')
     }
-    const onWardrobeOpen = () => this.toggleWardrobe()
+    const onKeymapChanged = () => this.bindMoveKeys()
     const offEvents = () => {
       EventBus.off(WORLD_PLAYER_ADD, onWorldAdd)
       EventBus.off(WORLD_PLAYER_CHANGE, onWorldChange)
@@ -239,8 +196,8 @@ export class MainScene extends Scene {
       EventBus.off(WORLD_CHAT, onWorldChat)
       EventBus.off(WORLD_GAME_TIME, onWorldGameTime)
       remotes.clear()
-      EventBus.off(WARDROBE_SAVE_SETTLED, onWardrobeSaveSettled)
-      EventBus.off(WARDROBE_OPEN, onWardrobeOpen)
+      EventBus.off(HUD_STUDY_TOGGLE, onStudyToggle)
+      EventBus.off(KEYMAP_CHANGED, onKeymapChanged)
       EventBus.off(PLAYER_COLORS, onPlayerColors)
       EventBus.off(PLAYER_EXPRESSION, onPlayerExpression)
       EventBus.off(STUDY_STARTED, onStudyStarted)
@@ -254,24 +211,30 @@ export class MainScene extends Scene {
     EventBus.on(STUDY_START_FAILED, onStudyStartFailed)
     EventBus.on(STUDY_STOPPED, onStudyStopped)
     EventBus.on(PLAYER_NAME, onPlayerName)
-    EventBus.on(WARDROBE_SAVE_SETTLED, onWardrobeSaveSettled)
-    EventBus.on(WARDROBE_OPEN, onWardrobeOpen)
+    EventBus.on(HUD_STUDY_TOGGLE, onStudyToggle)
+    EventBus.on(KEYMAP_CHANGED, onKeymapChanged)
     this.events.once('shutdown', offEvents)
     this.events.once('destroy', offEvents)
 
+    this.scene.launch('HudScene')
     EventBus.emit('scene-ready', this)
   }
 
-  private get panelOpen() {
-    return Boolean(this.wardrobe?.isOpen)
+  get appearance() {
+    return this.player && { colors: this.player.colors, expression: this.player.expression }
   }
 
-  private toggleWardrobe() {
-    const player = this.player
-    const wardrobe = this.wardrobe
-    if (!player || !wardrobe || this.savingWardrobe) return
-    if (wardrobe.isOpen) wardrobe.cancel()
-    else wardrobe.open(player.colors, player.expression)
+  private bindMoveKeys() {
+    const keyboard = this.input.keyboard
+    if (!keyboard) return
+    for (const key of Object.values(this.keys ?? {})) keyboard.removeKey(key, true, true)
+    const keymap = getKeymap()
+    this.keys = {
+      up: keyboard.addKey(keymap.moveUp),
+      down: keyboard.addKey(keymap.moveDown),
+      left: keyboard.addKey(keymap.moveLeft),
+      right: keyboard.addKey(keymap.moveRight),
+    }
   }
 
   private requestStudy(kind: 'start' | 'stop') {
@@ -284,12 +247,12 @@ export class MainScene extends Scene {
     this.remotes?.update(delta)
     this.dayNight?.update(serverNow())
     if (!this.player || !this.keys) return
-    if (this.savingWardrobe || this.panelOpen || this.studyRequest === 'start') {
+    if (hudInput.blocked || this.studyRequest === 'start') {
       this.player.move({ dx: 0, dy: 0 })
     } else {
       const k = this.keys
-      const dx = Number(k.right.isDown || k.D.isDown) - Number(k.left.isDown || k.A.isDown)
-      const dy = Number(k.down.isDown || k.S.isDown) - Number(k.up.isDown || k.W.isDown)
+      const dx = Number(k.right.isDown) - Number(k.left.isDown)
+      const dy = Number(k.down.isDown) - Number(k.up.isDown)
       this.player.move({ dx, dy })
     }
     this.sendMotion(time)

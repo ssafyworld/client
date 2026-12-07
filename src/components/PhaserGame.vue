@@ -3,6 +3,7 @@ import type { Game, Scene } from 'phaser'
 import { onMounted, onUnmounted, ref } from 'vue'
 
 import { EventBus } from '@/game/EventBus'
+import { FONT_PROBE } from '@/game/hud/style'
 import { startGame } from '@/game/main'
 
 const emit = defineEmits<{ sceneReady: [scene: Scene] }>()
@@ -14,7 +15,8 @@ function onSceneReady(scene: Scene) {
   emit('sceneReady', scene)
 }
 
-onMounted(() => {
+onMounted(async () => {
+  await document.fonts.load(FONT_PROBE, '가A').catch(() => undefined)
   if (!container.value) return
   EventBus.on('scene-ready', onSceneReady)
   game = startGame(container.value)

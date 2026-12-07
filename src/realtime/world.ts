@@ -6,6 +6,7 @@ const ROOM_NAME = 'world'
 const TOKEN_KEY = 'ssafyworld.reconnectionToken'
 const RECONNECT_ATTEMPTS = 3
 const RECONNECT_RETRY_MS = 700
+const CHAT_LOG_MAX = 100
 
 export const WORLD_STATUS = 'world:status'
 export const WORLD_PLAYER_ADD = 'world:player-add'
@@ -14,6 +15,7 @@ export const WORLD_PLAYER_REMOVE = 'world:player-remove'
 export const WORLD_CORRECTION = 'world:correction'
 export const WORLD_CHAT = 'world:chat'
 export const WORLD_CHAT_REJECTED = 'world:chat-rejected'
+export const WORLD_CHAT_LOG = 'world:chat-log'
 export const WORLD_GAME_TIME = 'world:game-time'
 export const CHAT_FOCUS = 'chat:focus'
 
@@ -47,13 +49,14 @@ export interface GameTime {
 }
 
 export interface ChatMessage {
+  id: string
   sessionId: string
   nickname: string
   text: string
   at: number
 }
 
-export type ChatRejectReason = 'rate-limited' | 'too-long' | 'empty' | 'invalid'
+export type ChatRejectReason = 'rate-limited' | 'too-long' | 'empty' | 'invalid' | 'unavailable'
 
 export interface MoveMessage {
   x: number
@@ -108,6 +111,8 @@ let generation = 0
 let gameTime: GameTime | null = null
 let serverOffsetMs = 0
 const players = new Map<string, PlayerSnapshot>()
+let chatLog: ChatMessage[] = []
+let chatRoomId = ''
 
 function setStatus(next: WorldStatus, message = '') {
   status = next
@@ -157,6 +162,15 @@ function clearGameTime() {
   EventBus.emit(WORLD_GAME_TIME, null)
 }
 
+function addToChatLog(messages: readonly ChatMessage[]) {
+  const byId = new Map(chatLog.map((message) => [message.id, message]))
+  for (const message of messages) byId.set(message.id, message)
+  chatLog = Array.from(byId.values())
+    .sort((a, b) => a.at - b.at)
+    .slice(-CHAT_LOG_MAX)
+  EventBus.emit(WORLD_CHAT_LOG)
+}
+
 function readToken() {
   return sessionStorage.getItem(TOKEN_KEY)
 }
@@ -200,12 +214,21 @@ function attach(joined: Room, current: number) {
   room = joined
   saveToken(joined)
   clearPlayers()
+  if (chatRoomId !== joined.roomId) {
+    chatRoomId = joined.roomId
+    chatLog = []
+    EventBus.emit(WORLD_CHAT_LOG)
+  }
 
   joined.onMessage('correction', (position: { x: number; y: number }) => {
     EventBus.emit(WORLD_CORRECTION, position)
   })
   joined.onMessage('chat', (message: ChatMessage) => {
+    addToChatLog([message])
     EventBus.emit(WORLD_CHAT, message)
+  })
+  joined.onMessage('chat-history', (message: { messages: ChatMessage[] }) => {
+    if (Array.isArray(message.messages)) addToChatLog(message.messages)
   })
   joined.onMessage('chat-rejected', (message: { reason: ChatRejectReason }) => {
     EventBus.emit(WORLD_CHAT_REJECTED, message.reason)
@@ -304,6 +327,8 @@ export async function disconnectWorld() {
   clearPlayers()
   clearGameTime()
   clearToken()
+  chatLog = []
+  EventBus.emit(WORLD_CHAT_LOG)
   setStatus('idle')
   if (leaving) await leaving.leave().catch(() => undefined)
 }
@@ -318,6 +343,10 @@ export function getSelfSessionId() {
 
 export function getPlayers(): PlayerSnapshot[] {
   return Array.from(players.values())
+}
+
+export function getChatLog(): readonly ChatMessage[] {
+  return chatLog
 }
 
 export function getGameTime() {
