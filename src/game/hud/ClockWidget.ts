@@ -5,7 +5,7 @@ import { hudState } from '@/game/hud/hudState'
 import { ART_SCALE, DARK_TEXT, HUD_ATLAS, TEXT } from '@/game/hud/style'
 import type { Tooltip } from '@/game/hud/Tooltip'
 import { type GamePhase, getGameTime, serverNow } from '@/realtime/world'
-import { formatDuration } from '@/utils/duration'
+import { formatBalance, formatDuration } from '@/utils/duration'
 
 const WIDTH = 288
 const HEIGHT = 160
@@ -15,11 +15,6 @@ const PHASE_LABELS: Record<GamePhase, string> = {
   day: '낮',
   sunset: '해질녘',
   night: '밤',
-}
-
-function formatBalance(ms: number) {
-  const minutes = Math.floor(Math.max(0, ms) / 60_000)
-  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`
 }
 
 export class ClockWidget extends GameObjects.Container {

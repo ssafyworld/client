@@ -2,14 +2,14 @@ import { GameObjects, Physics, type Scene, Scenes, type Types } from 'phaser'
 
 import { acquireAvatarTexture, releaseAvatarTexture } from '@/game/objects/bodyPalette'
 import { ChatBubbles } from '@/game/objects/ChatBubbles'
+import { CHICK_LAYERS, layerVariant } from '@/game/objects/chickLayers'
 import { AVATAR_BASE_COLORS, isAvatarColors } from '@/utils/avatarColors'
 import { formatDuration } from '@/utils/duration'
+import { type Equipment, NO_EQUIPMENT } from '@/utils/equipment'
 
 export const AVATARS = ['chick'] as const
 export type AvatarKey = (typeof AVATARS)[number]
-export const EYES_KEY = 'chick_eyes'
 export const STUDY_KEY = 'chick_study'
-export const STUDY_EYES_KEY = 'chick_study_eyes'
 export const EXPRESSIONS = ['default', 'frown', 'x', 'cry', 'smile', 'angry', 'blank'] as const
 export type Expression = (typeof EXPRESSIONS)[number]
 
@@ -24,6 +24,7 @@ const BODY_OFFSET_Y = 51.5
 const SPEED = 260
 const REMOTE_STUDY_TEXT = '공부 중'
 const HEAD_TOP = 8
+const HAT_TOP = 1
 const LABEL_GAP = 4
 const LABEL_STYLE: Types.GameObjects.Text.TextStyle = {
   fontFamily: 'system-ui, sans-serif',
@@ -41,6 +42,7 @@ export const STUDY_STOPPED = 'study-stopped'
 export const PLAYER_NAME = 'player-name'
 export const PLAYER_COLORS = 'player-colors'
 export const PLAYER_EXPRESSION = 'player-expression'
+export const PLAYER_EQUIPMENT = 'player-equipment'
 
 export type MoveInput = { dx: number; dy: number }
 export type Facing = 'left' | 'right'
@@ -76,9 +78,10 @@ export class Player extends GameObjects.Sprite {
   private remoteStudyStartedAt: number | null = null
   readonly studyLabel: GameObjects.Text
   readonly nameLabel: GameObjects.Text
-  readonly eyes: GameObjects.Sprite
+  readonly layers: GameObjects.Sprite[]
   readonly chatBubbles: ChatBubbles
   private currentExpression: Expression = 'default'
+  private currentEquipment: Equipment = NO_EQUIPMENT
 
   readonly avatar: AvatarKey
   private textureKey: string
@@ -100,8 +103,8 @@ export class Player extends GameObjects.Sprite {
     createAsepriteAnims(this, avatar, textureKey)
     createAsepriteAnims(this, STUDY_KEY, this.studyTextureKey)
     this.play('idle')
-    this.eyes = scene.add.sprite(x, y, EYES_KEY, 'default_idle_0').setScale(SCALE)
-    this.syncEyes()
+    this.layers = CHICK_LAYERS.map(({ key }) => scene.add.sprite(x, y, key).setScale(SCALE))
+    this.syncLayers()
     this.studyLabel = scene.add.text(x, y, '', LABEL_STYLE).setOrigin(0.5, 1).setVisible(false)
     this.nameLabel = scene.add.text(x, y, '', LABEL_STYLE).setOrigin(0.5, 1).setVisible(false)
     this.chatBubbles = new ChatBubbles(scene)
@@ -114,17 +117,28 @@ export class Player extends GameObjects.Sprite {
 
   private onPostUpdate() {
     applyDepth(this, this.feetY())
-    this.syncEyes()
+    this.syncLayers()
     this.updateLabels()
   }
 
-  private syncEyes() {
-    const eyesKey = this.texture.key === this.studyTextureKey ? STUDY_EYES_KEY : EYES_KEY
-    const eyesFrame = `${this.currentExpression}_${this.frame.name}`
-    if (this.eyes.texture.key === eyesKey) this.eyes.setFrame(eyesFrame)
-    else this.eyes.setTexture(eyesKey, eyesFrame)
-    this.eyes.setPosition(this.x, this.y).setFlipX(this.flipX).setVisible(this.visible)
-    applyDepth(this.eyes, this.depth)
+  private syncLayers() {
+    const studySheet = this.texture.key === this.studyTextureKey
+    CHICK_LAYERS.forEach((layer, i) => {
+      const sprite = this.layers[i]!
+      const key = studySheet ? layer.studyKey : layer.key
+      const variant = layerVariant(layer, this.currentEquipment, this.currentExpression)
+      const frame = `${variant}_${this.frame.name}`
+      const shown = variant !== null && this.scene.textures.get(key).has(frame)
+      if (shown) {
+        if (sprite.texture.key === key) sprite.setFrame(frame)
+        else sprite.setTexture(key, frame)
+      }
+      sprite
+        .setPosition(this.x, this.y)
+        .setFlipX(this.flipX)
+        .setVisible(shown && this.visible)
+      applyDepth(sprite, this.depth)
+    })
   }
 
   get expression() {
@@ -133,7 +147,16 @@ export class Player extends GameObjects.Sprite {
 
   setExpression(expression: Expression) {
     this.currentExpression = expression
-    this.syncEyes()
+    this.syncLayers()
+  }
+
+  get equipment() {
+    return this.currentEquipment
+  }
+
+  setEquipment(equipment: Equipment = NO_EQUIPMENT) {
+    this.currentEquipment = equipment
+    this.syncLayers()
   }
 
   setDisplayName(name: string) {
@@ -190,7 +213,8 @@ export class Player extends GameObjects.Sprite {
   private updateLabels(now = Date.now()) {
     if (!this.nameLabel.visible && !this.studying && this.chatBubbles.isEmpty) return
     const x = Math.round(this.x)
-    let bottom = Math.round(this.y - this.displayHeight / 2 + HEAD_TOP * this.scaleY - LABEL_GAP)
+    const headTop = this.currentEquipment.hat === null ? HEAD_TOP : HAT_TOP
+    let bottom = Math.round(this.y - this.displayHeight / 2 + headTop * this.scaleY - LABEL_GAP)
     if (this.nameLabel.visible) {
       this.nameLabel.setPosition(x, bottom)
       applyDepth(this.nameLabel, this.depth)
@@ -235,7 +259,7 @@ export class Player extends GameObjects.Sprite {
   override destroy(fromScene?: boolean) {
     const scene = this.scene
     scene?.events.off(Scenes.Events.POST_UPDATE, this.onPostUpdate, this)
-    this.eyes.destroy()
+    for (const layer of this.layers) layer.destroy()
     this.studyLabel.destroy()
     this.nameLabel.destroy()
     this.chatBubbles.destroy()
@@ -247,9 +271,13 @@ export class Player extends GameObjects.Sprite {
   }
 
   move({ dx, dy }: MoveInput) {
+    if (this.studying && (dx || dy)) {
+      this.emit(STUDY_STOP_REQUEST)
+      dx = 0
+      dy = 0
+    }
     this.moving = dx !== 0 || dy !== 0
     if (this.moving) {
-      if (this.studying) this.emit(STUDY_STOP_REQUEST)
       const scale = SPEED / Math.hypot(dx, dy)
       this.body.setVelocity(dx * scale, dy * scale)
       if (dx) this.facing = dx > 0 ? 'right' : 'left'

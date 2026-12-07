@@ -2,6 +2,7 @@ import type { Scene } from 'phaser'
 
 import { Player, toExpression } from '@/game/objects/Player'
 import type { PlayerSnapshot } from '@/realtime/world'
+import { sameEquipment } from '@/utils/equipment'
 
 const SMOOTHING_MS = 50
 const MAX_EXTRAPOLATION_MS = 200
@@ -96,6 +97,9 @@ export class RemotePlayers {
     }
     if (!previous || previous.expression !== snapshot.expression) {
       player.setExpression(toExpression(snapshot.expression))
+    }
+    if (!previous || !sameEquipment(previous.equipment, snapshot.equipment)) {
+      player.setEquipment(snapshot.equipment)
     }
     if (!previous || previous.facing !== snapshot.facing || previous.moving !== snapshot.moving) {
       player.setRemoteMotion(snapshot.facing, snapshot.moving)

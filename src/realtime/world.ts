@@ -1,6 +1,7 @@
 import { Callbacks, ColyseusSDK, type Room } from '@colyseus/sdk'
 
 import { EventBus } from '@/game/EventBus'
+import type { Equipment } from '@/utils/equipment'
 
 const ROOM_NAME = 'world'
 const TOKEN_KEY = 'ssafyworld.reconnectionToken'
@@ -36,6 +37,7 @@ export interface PlayerSnapshot {
   studying: boolean
   studyStartedAt: number | null
   expression: string
+  equipment: Equipment
 }
 
 export type GamePhase = 'sunrise' | 'day' | 'sunset' | 'night'
@@ -77,6 +79,9 @@ interface PlayerSchema {
   studying: boolean
   studyStartedAt: number
   expression: string
+  hat: string
+  glasses: string
+  top: string
 }
 
 interface GameTimeSchema {
@@ -134,6 +139,7 @@ function toSnapshot(sessionId: string, player: PlayerSchema): PlayerSnapshot {
     studying: player.studying,
     studyStartedAt: player.studyStartedAt > 0 ? player.studyStartedAt : null,
     expression: player.expression,
+    equipment: { hat: player.hat || null, glasses: player.glasses || null, top: player.top || null },
   }
 }
 

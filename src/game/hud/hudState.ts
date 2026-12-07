@@ -1,3 +1,4 @@
+import type { ShopItem } from '@/api/shop'
 import { EventBus } from '@/game/EventBus'
 
 export const HUD_STATE = 'hud:state'
@@ -11,6 +12,7 @@ export interface HudState {
   studying: boolean
   saving: boolean
   toast: { message: string; at: number } | null
+  shopItems: readonly ShopItem[] | null
 }
 
 const initial = (): HudState => ({
@@ -20,6 +22,7 @@ const initial = (): HudState => ({
   studying: false,
   saving: false,
   toast: null,
+  shopItems: null,
 })
 
 export const hudState = initial()

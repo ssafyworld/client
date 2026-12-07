@@ -1,3 +1,5 @@
+import type { Equipment } from '@/utils/equipment'
+
 import { request } from './http'
 
 export const CAMPUS_OPTIONS = [
@@ -20,9 +22,10 @@ export interface Me {
   class_number: number
   avatar_colors: string[] | null
   expression: string
+  equipment: Equipment
 }
 
-export interface AppearancePatch {
+export interface AppearancePatch extends Partial<Equipment> {
   avatar_colors?: string[]
   expression?: string
 }
