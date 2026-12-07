@@ -19,6 +19,7 @@ export const WORLD_CHAT_REJECTED = 'world:chat-rejected'
 export const WORLD_CHAT_LOG = 'world:chat-log'
 export const WORLD_GAME_TIME = 'world:game-time'
 export const CHAT_FOCUS = 'chat:focus'
+export const WORLD_STUDY_SYNC = 'world:study-sync'
 
 export type WorldStatus = 'idle' | 'connecting' | 'online' | 'reconnecting' | 'rejected' | 'offline'
 
@@ -239,6 +240,7 @@ function attach(joined: Room, current: number) {
   joined.onMessage('chat-rejected', (message: { reason: ChatRejectReason }) => {
     EventBus.emit(WORLD_CHAT_REJECTED, message.reason)
   })
+  joined.onMessage('study-sync', () => EventBus.emit(WORLD_STUDY_SYNC))
   joined.onMessage('server-time', (message: { now: number }) => {
     if (Number.isFinite(message.now)) serverOffsetMs = message.now - Date.now()
   })
