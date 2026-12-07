@@ -1,5 +1,6 @@
 import { GameObjects, Physics, type Scene, Scenes, type Types } from 'phaser'
 
+import { FONT_FAMILY } from '@/game/hud/style'
 import { acquireAvatarTexture, releaseAvatarTexture } from '@/game/objects/bodyPalette'
 import { ChatBubbles } from '@/game/objects/ChatBubbles'
 import { CHICK_LAYERS, layerVariant } from '@/game/objects/chickLayers'
@@ -27,11 +28,11 @@ const HEAD_TOP = 8
 const HAT_TOP = 1
 const LABEL_GAP = 4
 const LABEL_STYLE: Types.GameObjects.Text.TextStyle = {
-  fontFamily: 'system-ui, sans-serif',
-  fontSize: '16px',
+  fontFamily: FONT_FAMILY,
+  fontSize: '18px',
   color: '#ffffff',
-  backgroundColor: 'rgba(0, 0, 0, 0.6)',
-  padding: { x: 6, y: 2 },
+  stroke: '#333333',
+  strokeThickness: 4,
 }
 
 export const STUDY_START_REQUEST = 'study-start-request'
