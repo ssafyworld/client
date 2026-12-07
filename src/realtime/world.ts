@@ -332,10 +332,6 @@ export function sendMove(message: MoveMessage) {
   room?.send('move', message)
 }
 
-export function sendExpression(expression: string) {
-  room?.send('expression', { expression })
-}
-
 export function sendChat(text: string) {
   room?.send('chat', { text })
 }

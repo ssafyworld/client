@@ -1,15 +1,11 @@
 import type { Scene } from 'phaser'
 
-import { type Expression, EXPRESSIONS, Player } from '@/game/objects/Player'
+import { Player, toExpression } from '@/game/objects/Player'
 import type { PlayerSnapshot } from '@/realtime/world'
 
 const SMOOTHING_MS = 50
 const MAX_EXTRAPOLATION_MS = 200
 const SNAP_DISTANCE = 200
-
-function toExpression(value: string): Expression {
-  return (EXPRESSIONS as readonly string[]).includes(value) ? (value as Expression) : 'default'
-}
 
 interface Remote {
   player: Player

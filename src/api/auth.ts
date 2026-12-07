@@ -19,6 +19,12 @@ export interface Me {
   campus: Campus
   class_number: number
   avatar_colors: string[] | null
+  expression: string
+}
+
+export interface AppearancePatch {
+  avatar_colors?: string[]
+  expression?: string
 }
 
 export interface SignupPayload {
@@ -41,8 +47,7 @@ export const authApi = {
   logout: () => request<void>('POST', '/api/auth/logout/'),
   me: () => request<Me>('GET', '/api/auth/me/'),
   setNickname: (nickname: string) => request<Me>('PUT', '/api/auth/me/nickname/', { nickname }),
-  setAvatarColors: (colors: string[]) =>
-    request<Me>('PUT', '/api/auth/me/avatar-colors/', { avatar_colors: colors }),
+  updateAppearance: (patch: AppearancePatch) => request<Me>('PATCH', '/api/auth/me/appearance/', patch),
 }
 
 export function hasAvatar(user: Me) {

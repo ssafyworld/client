@@ -4,11 +4,13 @@ import { useRouter } from 'vue-router'
 
 import ChatPanel from '@/components/ChatPanel.vue'
 import PhaserGame from '@/components/PhaserGame.vue'
+import type { AppearancePatch } from '@/api/auth'
 import { ApiError } from '@/api/http'
 import { studyApi } from '@/api/study'
 import { EventBus } from '@/game/EventBus'
 import {
   PLAYER_COLORS,
+  PLAYER_EXPRESSION,
   PLAYER_NAME,
   STUDY_START_FAILED,
   STUDY_START_REQUEST,
@@ -16,7 +18,7 @@ import {
   STUDY_STOP_REQUEST,
   STUDY_STOPPED,
 } from '@/game/objects/Player'
-import { COSTUME_SAVE, COSTUME_SAVE_SETTLED } from '@/game/ui/CostumePanel'
+import { WARDROBE_OPEN, WARDROBE_SAVE, WARDROBE_SAVE_SETTLED } from '@/game/ui/WardrobePanel'
 import {
   WORLD_GAME_TIME,
   connectWorld,
@@ -44,7 +46,7 @@ const auth = useAuthStore()
 const study = useStudyStore()
 const router = useRouter()
 const error = ref('')
-const savingCostume = ref(false)
+const savingWardrobe = ref(false)
 const toast = ref('')
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 let stopping: Promise<void> | null = null
@@ -61,6 +63,7 @@ function onGameTime(next: GameTime | null) {
 }
 
 const avatarColors = computed(() => auth.user?.avatar_colors ?? undefined)
+const avatarExpression = computed(() => auth.user?.expression)
 
 function sendName() {
   EventBus.emit(PLAYER_NAME, displayName.value)
@@ -70,13 +73,19 @@ function sendColors() {
   EventBus.emit(PLAYER_COLORS, avatarColors.value)
 }
 
+function sendExpression() {
+  EventBus.emit(PLAYER_EXPRESSION, avatarExpression.value)
+}
+
 function onSceneReady() {
   sendName()
   sendColors()
+  sendExpression()
 }
 
 watch(displayName, sendName)
 watch(avatarColors, sendColors)
+watch(avatarExpression, sendExpression)
 
 function showToast(message: string) {
   clearTimeout(toastTimer)
@@ -84,16 +93,16 @@ function showToast(message: string) {
   toastTimer = setTimeout(() => (toast.value = ''), TOAST_MS)
 }
 
-async function saveCostume(colors: string[]) {
-  savingCostume.value = true
+async function saveWardrobe(patch: AppearancePatch) {
+  savingWardrobe.value = true
   try {
-    await auth.setAvatarColors(colors)
+    await auth.updateAppearance(patch)
     sendPresenceRefresh()
   } catch (saveError) {
     showToast(saveError instanceof ApiError ? saveError.message : '서버에 연결할 수 없습니다.')
   } finally {
-    savingCostume.value = false
-    EventBus.emit(COSTUME_SAVE_SETTLED)
+    savingWardrobe.value = false
+    EventBus.emit(WARDROBE_SAVE_SETTLED)
   }
 }
 
@@ -145,7 +154,7 @@ function onPageShow(event: PageTransitionEvent) {
 onMounted(() => {
   EventBus.on(STUDY_START_REQUEST, startStudy)
   EventBus.on(STUDY_STOP_REQUEST, stopStudy)
-  EventBus.on(COSTUME_SAVE, saveCostume)
+  EventBus.on(WARDROBE_SAVE, saveWardrobe)
   EventBus.on(WORLD_GAME_TIME, onGameTime)
   clockTimer = setInterval(() => (clock.value = serverNow()), CLOCK_TICK_MS)
   window.addEventListener('pagehide', onPageHide)
@@ -158,7 +167,7 @@ onBeforeUnmount(() => {
   void disconnectWorld()
   EventBus.off(STUDY_START_REQUEST, startStudy)
   EventBus.off(STUDY_STOP_REQUEST, stopStudy)
-  EventBus.off(COSTUME_SAVE, saveCostume)
+  EventBus.off(WARDROBE_SAVE, saveWardrobe)
   EventBus.off(WORLD_GAME_TIME, onGameTime)
   clearInterval(clockTimer)
   window.removeEventListener('pagehide', onPageHide)
@@ -166,8 +175,14 @@ onBeforeUnmount(() => {
   clearTimeout(toastTimer)
 })
 
+function openWardrobe(event: MouseEvent) {
+  const button = event.currentTarget as HTMLElement
+  button.blur()
+  EventBus.emit(WARDROBE_OPEN)
+}
+
 async function logout() {
-  if (savingCostume.value) return
+  if (savingWardrobe.value) return
   error.value = ''
   if (study.studying) await stopStudy()
   try {
@@ -192,10 +207,11 @@ async function logout() {
       <span v-if="gameTime" class="game-time" title="게임 시간 / 다음 단계까지">
         {{ phaseLabel }} {{ phaseRemaining }}
       </span>
-      <button class="logout" :disabled="savingCostume" @click="logout">로그아웃</button>
+      <button class="wardrobe" :disabled="savingWardrobe" @click="openWardrobe">옷장</button>
+      <button class="logout" :disabled="savingWardrobe" @click="logout">로그아웃</button>
     </div>
     <p v-if="error" class="error hud-error">{{ error }}</p>
-    <div v-if="savingCostume" class="saving">
+    <div v-if="savingWardrobe" class="saving">
       <span class="spinner" />
       <span>요청 중...</span>
     </div>
@@ -232,6 +248,7 @@ async function logout() {
   font-variant-numeric: tabular-nums;
 }
 
+.wardrobe,
 .logout {
   padding: 6px 10px;
   border: 0;
@@ -242,6 +259,7 @@ async function logout() {
   cursor: pointer;
 }
 
+.wardrobe:disabled,
 .logout:disabled {
   opacity: 0.5;
   cursor: default;

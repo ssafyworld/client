@@ -101,7 +101,7 @@ async function submit() {
   errors.value = {}
   try {
     if (savedNickname.value === null) await auth.setNickname(nickname.value)
-    await auth.setAvatarColors(colors.value)
+    await auth.updateAppearance({ avatar_colors: colors.value })
     await router.push({ name: 'home' })
   } catch (error) {
     errors.value = formErrors(error, FIELDS)
