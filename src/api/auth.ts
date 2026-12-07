@@ -37,6 +37,8 @@ export interface SignupPayload {
   student_id: string
   campus: Campus | ''
   class_number: number | ''
+  mattermost_username: string
+  verification_code: string
 }
 
 export interface LoginPayload {
@@ -45,6 +47,8 @@ export interface LoginPayload {
 }
 
 export const authApi = {
+  requestMattermostCode: (mattermost_username: string) =>
+    request<void>('POST', '/api/auth/mattermost/code/', { mattermost_username }),
   signup: (payload: SignupPayload) => request<Me>('POST', '/api/auth/signup/', payload),
   login: (payload: LoginPayload) => request<Me>('POST', '/api/auth/login/', payload),
   logout: () => request<void>('POST', '/api/auth/logout/'),
