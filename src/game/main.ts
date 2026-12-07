@@ -1,5 +1,6 @@
 import { AUTO, Game, Scale, type Types } from 'phaser'
 
+import { HudScene } from '@/game/scenes/HudScene'
 import { MainScene } from '@/game/scenes/MainScene'
 
 const config: Types.Core.GameConfig = {
@@ -16,7 +17,7 @@ const config: Types.Core.GameConfig = {
     mode: Scale.FIT,
     autoCenter: Scale.CENTER_BOTH,
   },
-  scene: [MainScene],
+  scene: [MainScene, HudScene],
 }
 
 export function startGame(parent: string | HTMLElement) {

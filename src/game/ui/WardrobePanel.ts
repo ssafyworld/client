@@ -2,6 +2,14 @@ import { GameObjects, Input, type Scene, type Textures, type Types } from 'phase
 
 import type { AppearancePatch } from '@/api/auth'
 import { type Expression, EXPRESSIONS, EYES_KEY } from '@/game/objects/Player'
+import {
+  closeButton,
+  DARK_TEXT,
+  FONT_FAMILY,
+  nineSlice,
+  WINDOW_CORNER,
+  WoodButton,
+} from '@/game/hud/style'
 import { Slider, SLIDER_CHANGE } from '@/game/ui/Slider'
 import {
   AVATAR_BASE_COLORS,
@@ -13,13 +21,10 @@ import {
   recolorPixels,
 } from '@/utils/avatarColors'
 
-export const WARDROBE_OPEN = 'wardrobe-open'
 export const WARDROBE_SAVE = 'wardrobe-save'
-export const WARDROBE_SAVE_SETTLED = 'wardrobe-save-settled'
 
 const WIDTH = 780
 const HEIGHT = 500
-const SLICE = 8
 const PREVIEW_KEY = 'wardrobe-preview'
 const PREVIEW_FRAME = 'idle_0'
 const PREVIEW_SCALE = 4
@@ -40,20 +45,15 @@ const COLUMNS = 4
 const CELL = 88
 const CELL_GAP = 12
 const CELL_AVATAR_SCALE = 1
-const OUTLINE = 0x1a1229
-const SELECTED = 0x3396f4
-const CELL_FILL = 0x1f2430
-const TAB_IDLE = 0x2b3345
+const OUTLINE = 0x3b2413
+const BORDER = 16
+const BAR_HEIGHT = 72
+const ACTION_WIDTH = 140
 const TAB_ICON_SCALE = 2
 const TEXT: Types.GameObjects.Text.TextStyle = {
-  fontFamily: 'system-ui, sans-serif',
+  fontFamily: FONT_FAMILY,
   fontSize: '16px',
-  color: '#ffffff',
-}
-const BUTTON: Types.GameObjects.Text.TextStyle = {
-  ...TEXT,
-  backgroundColor: '#3396f4',
-  padding: { x: 14, y: 6 },
+  color: DARK_TEXT,
 }
 const EXPRESSION_LABELS: Record<Expression, string> = {
   default: '기본',
@@ -87,8 +87,8 @@ export class WardrobePanel extends GameObjects.Container {
   private readonly hexLabel: GameObjects.Text
   private readonly caption: GameObjects.Text
   private readonly title: GameObjects.Text
-  private readonly cells: Map<Expression, GameObjects.Rectangle>
-  private readonly tabButtons: Map<TabKey, GameObjects.Rectangle>
+  private readonly cells: Map<Expression, GameObjects.NineSlice>
+  private readonly tabButtons: Map<TabKey, GameObjects.NineSlice>
   private readonly tabContents: Map<TabKey, GameObjects.Container>
   private base: Hsv = hexToHsv(avatarBaseColor(AVATAR_BASE_COLORS))
   private expression: Expression = 'default'
@@ -120,19 +120,32 @@ export class WardrobePanel extends GameObjects.Container {
     this.basePixels = ctx.getImageData(0, 0, frame.cutWidth, frame.cutHeight)
 
     const top = -HEIGHT / 2
-    const background = scene.add.nineslice(0, 0, 'window', undefined, WIDTH, HEIGHT, SLICE, SLICE, SLICE, SLICE)
-    this.add(background)
+    const background = nineSlice(scene, -WIDTH / 2, top, 'window_frame', WIDTH, HEIGHT, WINDOW_CORNER).setInteractive()
+    const body = nineSlice(
+      scene,
+      -WIDTH / 2 + BORDER,
+      top + BAR_HEIGHT,
+      'window_plate',
+      WIDTH - BORDER * 2,
+      HEIGHT - BAR_HEIGHT * 2,
+    )
+    this.add([background, body])
 
-    const previewBack = scene.add
-      .rectangle(PREVIEW_X, PREVIEW_Y, PREVIEW_BOX, PREVIEW_BOX, 0x1f2430)
-      .setStrokeStyle(2, OUTLINE)
+    const previewBack = nineSlice(
+      scene,
+      PREVIEW_X - PREVIEW_BOX / 2,
+      PREVIEW_Y - PREVIEW_BOX / 2,
+      'window_slot',
+      PREVIEW_BOX,
+      PREVIEW_BOX,
+    )
     const previewImage = scene.add.image(PREVIEW_X, PREVIEW_Y, PREVIEW_KEY).setScale(PREVIEW_SCALE)
     this.caption = scene.add
       .text(PREVIEW_X, PREVIEW_Y + PREVIEW_BOX / 2 + 12, '', { ...TEXT, fontSize: '18px' })
       .setOrigin(0.5, 0)
     this.add([previewBack, previewImage, this.caption])
 
-    this.title = scene.add.text(CONTENT_LEFT, top + 76, '', { ...TEXT, fontSize: '24px', fontStyle: 'bold' })
+    this.title = scene.add.text(CONTENT_LEFT, top + 84, '', { ...TEXT, fontSize: '24px', fontStyle: 'bold' })
     this.add(this.title)
 
     this.tabButtons = new Map()
@@ -140,8 +153,7 @@ export class WardrobePanel extends GameObjects.Container {
     TABS.forEach(({ key, icon }, i) => {
       const tx = CONTENT_LEFT + TAB_WIDTH / 2 + i * (TAB_WIDTH + TAB_GAP)
       const ty = top + 24 + TAB_HEIGHT / 2
-      const button = scene.add
-        .rectangle(tx, ty, TAB_WIDTH, TAB_HEIGHT, TAB_IDLE)
+      const button = nineSlice(scene, tx - TAB_WIDTH / 2, ty - TAB_HEIGHT / 2, 'window_button', TAB_WIDTH, TAB_HEIGHT)
         .setInteractive({ useHandCursor: true })
         .on(Input.Events.GAMEOBJECT_POINTER_DOWN, () => this.selectTab(key))
       const image = scene.add.image(tx, ty, icon).setScale(TAB_ICON_SCALE)
@@ -167,11 +179,13 @@ export class WardrobePanel extends GameObjects.Container {
       Slider
     >
     this.hexLabel = scene.add.text(CONTENT_LEFT, CONTENT_TOP + 40 + 3 * SLIDER_GAP - 24, '', TEXT)
-    const resetButton = scene.add
-      .text(CONTENT_LEFT + SLIDER_WIDTH, CONTENT_TOP + 40 + 3 * SLIDER_GAP - 24, '기본값', BUTTON)
-      .setOrigin(1, 0)
-      .setInteractive({ useHandCursor: true })
-      .on(Input.Events.GAMEOBJECT_POINTER_DOWN, () => this.reset())
+    const resetButton = new WoodButton(
+      scene,
+      CONTENT_LEFT + SLIDER_WIDTH - 47,
+      CONTENT_TOP + 40 + 3 * SLIDER_GAP - 14,
+      '기본값',
+      () => this.reset(),
+    )
     this.swatches = AVATAR_BASE_COLORS.map((_, i) =>
       scene.add
         .rectangle(
@@ -197,9 +211,7 @@ export class WardrobePanel extends GameObjects.Container {
         const row = Math.floor(i / COLUMNS)
         const cx = CONTENT_LEFT + CELL / 2 + col * (CELL + CELL_GAP)
         const cy = CONTENT_TOP + CELL / 2 + 10 + row * (CELL + CELL_GAP)
-        const cell = scene.add
-          .rectangle(cx, cy, CELL, CELL, CELL_FILL)
-          .setStrokeStyle(2, OUTLINE)
+        const cell = nineSlice(scene, cx - CELL / 2, cy - CELL / 2, 'window_slot', CELL, CELL)
           .setInteractive({ useHandCursor: true })
           .on(Input.Events.GAMEOBJECT_POINTER_DOWN, () => this.selectExpression(expression))
         const body = scene.add.image(cx, cy - 8, avatar, PREVIEW_FRAME).setScale(CELL_AVATAR_SCALE)
@@ -216,18 +228,10 @@ export class WardrobePanel extends GameObjects.Container {
     this.tabContents.set('expression', expressionTab)
     this.add([...this.tabContents.values()])
 
-    const buttonY = HEIGHT / 2 - 28
-    const confirmButton = scene.add
-      .text(90, buttonY, '결정하기', BUTTON)
-      .setOrigin(0.5, 1)
-      .setInteractive({ useHandCursor: true })
-      .on(Input.Events.GAMEOBJECT_POINTER_DOWN, () => this.confirm())
-    const cancelButton = scene.add
-      .text(-90, buttonY, '취소하기', { ...BUTTON, backgroundColor: '#5b6478' })
-      .setOrigin(0.5, 1)
-      .setInteractive({ useHandCursor: true })
-      .on(Input.Events.GAMEOBJECT_POINTER_DOWN, () => this.cancel())
-    this.add([cancelButton, confirmButton])
+    const buttonY = HEIGHT / 2 - 36
+    const confirmButton = new WoodButton(scene, 0, buttonY, '결정하기', () => this.confirm(), ACTION_WIDTH)
+    const close = closeButton(scene, WIDTH / 2 - 36, top + 36, () => this.cancel())
+    this.add([confirmButton, close])
 
     this.selectTab('color')
     this.refresh()
@@ -269,7 +273,7 @@ export class WardrobePanel extends GameObjects.Container {
     this.title.setText(TABS.find((tab) => tab.key === key)!.title)
     for (const [tabKey, content] of this.tabContents) content.setVisible(tabKey === key)
     for (const [tabKey, button] of this.tabButtons) {
-      button.setFillStyle(tabKey === key ? SELECTED : TAB_IDLE)
+      button.setFrame(tabKey === key ? 'window_slot_selected' : 'window_button')
     }
   }
 
@@ -289,8 +293,7 @@ export class WardrobePanel extends GameObjects.Container {
     this.hexLabel.setText(hsvToHex(this.base))
     this.swatches.forEach((swatch, i) => swatch.setFillStyle(toRgb(hexes[i]!)))
     for (const [expression, cell] of this.cells) {
-      const selected = expression === this.expression
-      cell.setStrokeStyle(selected ? 4 : 2, selected ? SELECTED : OUTLINE)
+      cell.setFrame(expression === this.expression ? 'window_slot_selected' : 'window_slot')
     }
     this.caption.setText(EXPRESSION_LABELS[this.expression])
 
