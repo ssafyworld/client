@@ -9,12 +9,13 @@ import { IconBar } from '@/game/hud/IconBar'
 import { Overlay } from '@/game/hud/Overlay'
 import { ProfilePanel } from '@/game/hud/panels/ProfilePanel'
 import { SettingsPanel } from '@/game/hud/panels/SettingsPanel'
-import { ShopPanel } from '@/game/hud/panels/ShopPanel'
+import { SHOP_LOAD, SHOP_PURCHASE, ShopPanel } from '@/game/hud/panels/ShopPanel'
 import { HUD_ATLAS } from '@/game/hud/style'
 import { Tooltip } from '@/game/hud/Tooltip'
 import { actionFor, type ActionId, KEYMAP_CHANGED } from '@/game/input/keymap'
 import type { MainScene } from '@/game/scenes/MainScene'
-import { WARDROBE_ICONS, WARDROBE_SAVE, WardrobePanel } from '@/game/ui/WardrobePanel'
+import { TAB_ICONS } from '@/game/ui/tabIcons'
+import { WARDROBE_SAVE, WardrobePanel } from '@/game/ui/WardrobePanel'
 import { WORLD_CHAT_LOG, WORLD_CHAT_REJECTED, WORLD_STATUS } from '@/realtime/world'
 
 export class HudScene extends Scene {
@@ -36,7 +37,7 @@ export class HudScene extends Scene {
   preload() {
     this.load.setPath(`${import.meta.env.BASE_URL}assets`)
     this.load.atlas(HUD_ATLAS, 'ui/hud/hud.png', 'ui/hud/hud.json')
-    for (const { key, path } of WARDROBE_ICONS) this.load.image(key, path)
+    for (const { key, path } of TAB_ICONS) this.load.image(key, path)
   }
 
   create() {
@@ -51,6 +52,7 @@ export class HudScene extends Scene {
     this.profile = new ProfilePanel(this)
     this.settings = new SettingsPanel(this)
     this.shop = new ShopPanel(this)
+    this.shop.on(SHOP_PURCHASE, (itemId: string) => EventBus.emit(SHOP_PURCHASE, itemId))
     this.overlay = new Overlay(this)
     this.shownToastAt = 0
 
@@ -102,6 +104,8 @@ export class HudScene extends Scene {
     this.iconBar.refresh()
     this.overlay.setSaving(hudState.saving)
     if (this.profile.isOpen) this.profile.refresh()
+    if (this.shop.isOpen) this.shop.refresh()
+    if (this.wardrobe.isOpen) this.wardrobe.showOwned()
     const toast = hudState.toast
     if (toast && toast.at !== this.shownToastAt) {
       this.shownToastAt = toast.at
@@ -145,11 +149,12 @@ export class HudScene extends Scene {
     this.chat.close()
     for (const other of this.panels) other.cancel()
     if (wasOpen) return
+    if (name === 'wardrobe' || name === 'shop') EventBus.emit(SHOP_LOAD)
     if (name !== 'wardrobe') {
       this[name].open()
       return
     }
     const appearance = (this.scene.get('MainScene') as MainScene).appearance
-    if (appearance) this.wardrobe.open(appearance.colors, appearance.expression)
+    if (appearance) this.wardrobe.open(appearance.colors, appearance.expression, appearance.equipment)
   }
 }

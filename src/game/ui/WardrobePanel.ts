@@ -1,7 +1,10 @@
 import { GameObjects, Input, type Scene, type Textures, type Types } from 'phaser'
 
 import type { AppearancePatch } from '@/api/auth'
-import { type Expression, EXPRESSIONS, EYES_KEY } from '@/game/objects/Player'
+import { hudState } from '@/game/hud/hudState'
+import { titleBar } from '@/game/hud/panels/HudPanel'
+import { addChickIcon, drawChickLayers, PREVIEW_FRAME } from '@/game/objects/chickLayers'
+import { type Expression, EXPRESSIONS } from '@/game/objects/Player'
 import {
   closeButton,
   DARK_TEXT,
@@ -10,7 +13,9 @@ import {
   WINDOW_CORNER,
   WoodButton,
 } from '@/game/hud/style'
+import { type CostumeEntry, CostumeGrid } from '@/game/ui/CostumeGrid'
 import { Slider, SLIDER_CHANGE } from '@/game/ui/Slider'
+import { tabIconKey } from '@/game/ui/tabIcons'
 import {
   AVATAR_BASE_COLORS,
   avatarBaseColor,
@@ -20,19 +25,21 @@ import {
   type Hsv,
   recolorPixels,
 } from '@/utils/avatarColors'
+import { COSTUME_SLOTS, type CostumeSlot, type Equipment, NO_EQUIPMENT } from '@/utils/equipment'
 
 export const WARDROBE_SAVE = 'wardrobe-save'
 
 const WIDTH = 780
-const HEIGHT = 500
+const HEIGHT = 546
 const PREVIEW_KEY = 'wardrobe-preview'
-const PREVIEW_FRAME = 'idle_0'
 const PREVIEW_SCALE = 4
 const PREVIEW_X = 215
-const PREVIEW_Y = -20
+const PREVIEW_Y = 23
 const PREVIEW_BOX = 230
+const PREVIEW_DROP = 8
 const CONTENT_LEFT = -350
-const CONTENT_TOP = -140
+const CONTENT_TOP = -117
+const GRID_TOP = CONTENT_TOP + 18
 const TAB_WIDTH = 96
 const TAB_HEIGHT = 40
 const TAB_GAP = 12
@@ -44,12 +51,14 @@ const SLIDER_HEIGHT = 16
 const COLUMNS = 4
 const CELL = 88
 const CELL_GAP = 12
-const CELL_AVATAR_SCALE = 1
 const OUTLINE = 0x3b2413
 const BORDER = 16
-const BAR_HEIGHT = 72
+const HEADER = 118
+const FOOTER = 72
 const ACTION_WIDTH = 140
 const TAB_ICON_SCALE = 2
+const NONE = ''
+const COSTUME_LAYOUT = { columns: COLUMNS, rows: 3, cellWidth: CELL, cellHeight: CELL, gap: CELL_GAP }
 const TEXT: Types.GameObjects.Text.TextStyle = {
   fontFamily: FONT_FAMILY,
   fontSize: '16px',
@@ -70,10 +79,12 @@ const CHANNELS = [
   { key: 'v', label: '명도' },
 ] as const
 const TABS = [
-  { key: 'color', title: '피부색', icon: 'wardrobe-icon-color' },
-  { key: 'expression', title: '표정', icon: 'wardrobe-icon-expression' },
+  { key: 'color', title: '피부색' },
+  { key: 'expression', title: '표정' },
+  { key: 'hat', title: '모자' },
+  { key: 'glasses', title: '안경' },
+  { key: 'top', title: '상의' },
 ] as const
-export const WARDROBE_ICONS = TABS.map(({ key, icon }) => ({ key: icon, path: `ui/icon-${key}.png` }))
 
 type TabKey = (typeof TABS)[number]['key']
 
@@ -85,11 +96,13 @@ export class WardrobePanel extends GameObjects.Container {
   private readonly swatches: GameObjects.Rectangle[]
   private readonly sliders: Record<keyof Hsv, Slider>
   private readonly hexLabel: GameObjects.Text
-  private readonly caption: GameObjects.Text
   private readonly title: GameObjects.Text
   private readonly cells: Map<Expression, GameObjects.NineSlice>
   private readonly tabButtons: Map<TabKey, GameObjects.NineSlice>
   private readonly tabContents: Map<TabKey, GameObjects.Container>
+  private readonly grids: Map<CostumeSlot, CostumeGrid>
+  private equipment: Equipment = NO_EQUIPMENT
+  private openedEquipment: Equipment = NO_EQUIPMENT
   private base: Hsv = hexToHsv(avatarBaseColor(AVATAR_BASE_COLORS))
   private expression: Expression = 'default'
   private openedColors: string[] = []
@@ -124,12 +137,12 @@ export class WardrobePanel extends GameObjects.Container {
     const body = nineSlice(
       scene,
       -WIDTH / 2 + BORDER,
-      top + BAR_HEIGHT,
+      top + HEADER,
       'window_plate',
       WIDTH - BORDER * 2,
-      HEIGHT - BAR_HEIGHT * 2,
+      HEIGHT - HEADER - FOOTER,
     )
-    this.add([background, body])
+    this.add([background, body, ...titleBar(scene, top, '옷장')])
 
     const previewBack = nineSlice(
       scene,
@@ -139,24 +152,21 @@ export class WardrobePanel extends GameObjects.Container {
       PREVIEW_BOX,
       PREVIEW_BOX,
     )
-    const previewImage = scene.add.image(PREVIEW_X, PREVIEW_Y, PREVIEW_KEY).setScale(PREVIEW_SCALE)
-    this.caption = scene.add
-      .text(PREVIEW_X, PREVIEW_Y + PREVIEW_BOX / 2 + 12, '', { ...TEXT, fontSize: '18px' })
-      .setOrigin(0.5, 0)
-    this.add([previewBack, previewImage, this.caption])
+    const previewImage = scene.add.image(PREVIEW_X, PREVIEW_Y + PREVIEW_DROP, PREVIEW_KEY).setScale(PREVIEW_SCALE)
+    this.add([previewBack, previewImage])
 
-    this.title = scene.add.text(CONTENT_LEFT, top + 84, '', { ...TEXT, fontSize: '24px', fontStyle: 'bold' })
+    this.title = scene.add.text(CONTENT_LEFT, top + 130, '', { ...TEXT, fontSize: '24px' })
     this.add(this.title)
 
     this.tabButtons = new Map()
     this.tabContents = new Map()
-    TABS.forEach(({ key, icon }, i) => {
+    TABS.forEach(({ key }, i) => {
       const tx = CONTENT_LEFT + TAB_WIDTH / 2 + i * (TAB_WIDTH + TAB_GAP)
-      const ty = top + 24 + TAB_HEIGHT / 2
+      const ty = top + 90
       const button = nineSlice(scene, tx - TAB_WIDTH / 2, ty - TAB_HEIGHT / 2, 'window_button', TAB_WIDTH, TAB_HEIGHT)
         .setInteractive({ useHandCursor: true })
         .on(Input.Events.GAMEOBJECT_POINTER_DOWN, () => this.selectTab(key))
-      const image = scene.add.image(tx, ty, icon).setScale(TAB_ICON_SCALE)
+      const image = scene.add.image(tx, ty, tabIconKey(key)).setScale(TAB_ICON_SCALE)
       this.tabButtons.set(key, button)
       this.add([button, image])
     })
@@ -210,22 +220,28 @@ export class WardrobePanel extends GameObjects.Container {
         const col = i % COLUMNS
         const row = Math.floor(i / COLUMNS)
         const cx = CONTENT_LEFT + CELL / 2 + col * (CELL + CELL_GAP)
-        const cy = CONTENT_TOP + CELL / 2 + 10 + row * (CELL + CELL_GAP)
+        const cy = GRID_TOP + CELL / 2 + row * (CELL + CELL_GAP)
         const cell = nineSlice(scene, cx - CELL / 2, cy - CELL / 2, 'window_slot', CELL, CELL)
           .setInteractive({ useHandCursor: true })
           .on(Input.Events.GAMEOBJECT_POINTER_DOWN, () => this.selectExpression(expression))
-        const body = scene.add.image(cx, cy - 8, avatar, PREVIEW_FRAME).setScale(CELL_AVATAR_SCALE)
-        const eyes = scene.add
-          .image(cx, cy - 8, EYES_KEY, `${expression}_${PREVIEW_FRAME}`)
-          .setScale(CELL_AVATAR_SCALE)
+        const icon = addChickIcon(scene, cx, cy - 8, NO_EQUIPMENT, expression)
         const label = scene.add
-          .text(cx, cy + CELL / 2 - 4, EXPRESSION_LABELS[expression], { ...TEXT, fontSize: '14px' })
+          .text(cx, cy + CELL / 2 - 8, EXPRESSION_LABELS[expression], { ...TEXT, fontSize: '12px' })
           .setOrigin(0.5, 1)
-        expressionTab.add([cell, body, eyes, label])
+        expressionTab.add([cell, ...icon, label])
         return [expression, cell] as const
       }),
     )
     this.tabContents.set('expression', expressionTab)
+    this.grids = new Map(
+      COSTUME_SLOTS.map((slot) => {
+        const grid = new CostumeGrid(scene, CONTENT_LEFT, GRID_TOP, COSTUME_LAYOUT, (key) =>
+          this.selectCostume(slot, key),
+        )
+        this.tabContents.set(slot, scene.add.container(0, 0, [grid]))
+        return [slot, grid] as const
+      }),
+    )
     this.add([...this.tabContents.values()])
 
     const buttonY = HEIGHT / 2 - 36
@@ -241,9 +257,13 @@ export class WardrobePanel extends GameObjects.Container {
     return this.visible
   }
 
-  open(colors: readonly string[], expression: Expression) {
+  open(colors: readonly string[], expression: Expression, equipment: Equipment) {
     this.base = hexToHsv(avatarBaseColor(colors))
     this.expression = expression
+    this.equipment = equipment
+    this.openedEquipment = equipment
+    for (const grid of this.grids.values()) grid.resetScroll()
+    this.showOwned()
     this.openedColors = this.hexColors
     this.openedExpression = expression
     this.selectTab('color')
@@ -258,11 +278,30 @@ export class WardrobePanel extends GameObjects.Container {
     const colors = this.hexColors
     if (colors.some((color, i) => color !== this.openedColors[i])) patch.avatar_colors = colors
     if (this.expression !== this.openedExpression) patch.expression = this.expression
+    for (const slot of COSTUME_SLOTS) {
+      if (this.equipment[slot] !== this.openedEquipment[slot]) patch[slot] = this.equipment[slot]
+    }
     if (Object.keys(patch).length > 0) this.emit(WARDROBE_SAVE, patch)
   }
 
   cancel() {
     this.setVisible(false)
+  }
+
+  showOwned() {
+    for (const [slot, grid] of this.grids) {
+      const owned = (hudState.shopItems ?? []).filter((item) => item.owned && item.category === slot)
+      const entries: CostumeEntry[] = [
+        { key: NONE, equipment: NO_EQUIPMENT, label: '없음' },
+        ...owned.map(({ id, name }) => ({ key: id, equipment: { ...NO_EQUIPMENT, [slot]: id }, label: name })),
+      ]
+      grid.show(entries, this.equipment[slot] ?? NONE)
+    }
+  }
+
+  private selectCostume(slot: CostumeSlot, key: string) {
+    this.equipment = { ...this.equipment, [slot]: key === NONE ? null : key }
+    this.refresh()
   }
 
   private get hexColors() {
@@ -295,7 +334,6 @@ export class WardrobePanel extends GameObjects.Container {
     for (const [expression, cell] of this.cells) {
       cell.setFrame(expression === this.expression ? 'window_slot_selected' : 'window_slot')
     }
-    this.caption.setText(EXPRESSION_LABELS[this.expression])
 
     const pixels = new ImageData(
       new Uint8ClampedArray(this.basePixels.data),
@@ -305,18 +343,7 @@ export class WardrobePanel extends GameObjects.Container {
     recolorPixels(pixels.data, hexes)
     const ctx = this.preview.getContext()
     ctx.putImageData(pixels, 0, 0)
-    const eyes = this.scene.textures.getFrame(EYES_KEY, `${this.expression}_${PREVIEW_FRAME}`)
-    ctx.drawImage(
-      eyes.source.image as CanvasImageSource,
-      eyes.cutX,
-      eyes.cutY,
-      eyes.cutWidth,
-      eyes.cutHeight,
-      0,
-      0,
-      eyes.cutWidth,
-      eyes.cutHeight,
-    )
+    drawChickLayers(this.scene, ctx, this.equipment, this.expression)
     this.preview.refresh()
   }
 

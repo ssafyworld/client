@@ -5,14 +5,14 @@ import { EventBus } from '@/game/EventBus'
 import { HUD_STUDY_TOGGLE, hudInput } from '@/game/hud/hudState'
 import { getKeymap, KEYMAP_CHANGED } from '@/game/input/keymap'
 import { BUBBLE_KEY } from '@/game/objects/ChatBubbles'
+import { CHICK_LAYERS } from '@/game/objects/chickLayers'
 import {
   AVATARS,
-  EYES_KEY,
   Player,
   PLAYER_COLORS,
+  PLAYER_EQUIPMENT,
   PLAYER_EXPRESSION,
   PLAYER_NAME,
-  STUDY_EYES_KEY,
   STUDY_KEY,
   STUDY_START_FAILED,
   STUDY_START_REQUEST,
@@ -39,6 +39,7 @@ import {
   WORLD_PLAYER_CHANGE,
   WORLD_PLAYER_REMOVE,
 } from '@/realtime/world'
+import type { Equipment } from '@/utils/equipment'
 
 type MoveKeys = Record<'up' | 'down' | 'left' | 'right', Input.Keyboard.Key>
 
@@ -88,7 +89,7 @@ export class MainScene extends Scene {
     for (const avatar of AVATARS) {
       this.load.aseprite(avatar, `characters/${avatar}.png`, `characters/${avatar}.json`)
     }
-    for (const key of [EYES_KEY, STUDY_KEY, STUDY_EYES_KEY]) {
+    for (const key of [STUDY_KEY, ...CHICK_LAYERS.flatMap((layer) => [layer.key, layer.studyKey])]) {
       this.load.aseprite(key, `characters/${key}.png`, `characters/${key}.json`)
     }
   }
@@ -129,14 +130,14 @@ export class MainScene extends Scene {
     labelCamera.startFollow(this.player, true)
 
     camera.ignore([this.player.studyLabel, this.player.nameLabel, this.player.chatBubbles])
-    labelCamera.ignore([floor, walls, this.player, this.player.eyes])
+    labelCamera.ignore([floor, walls, this.player, ...this.player.layers])
 
     this.dayNight = new DayNight(this, camera, getGameTime())
 
     const remotes = new RemotePlayers(this, (remote) => {
       const labels = [remote.studyLabel, remote.nameLabel, remote.chatBubbles]
       camera.ignore(labels)
-      labelCamera.ignore([remote, remote.eyes])
+      labelCamera.ignore([remote, ...remote.layers])
     })
     this.remotes = remotes
     const onWorldAdd = (snapshot: PlayerSnapshot) => {
@@ -168,6 +169,7 @@ export class MainScene extends Scene {
 
     const onPlayerColors = (colors?: readonly string[]) => this.player?.setColors(colors)
     const onPlayerExpression = (expression?: string) => this.player?.setExpression(toExpression(expression ?? ''))
+    const onPlayerEquipment = (equipment?: Equipment) => this.player?.setEquipment(equipment)
     const onStudyStarted = () => {
       this.studyRequest = null
       this.player?.startStudy()
@@ -200,6 +202,7 @@ export class MainScene extends Scene {
       EventBus.off(KEYMAP_CHANGED, onKeymapChanged)
       EventBus.off(PLAYER_COLORS, onPlayerColors)
       EventBus.off(PLAYER_EXPRESSION, onPlayerExpression)
+      EventBus.off(PLAYER_EQUIPMENT, onPlayerEquipment)
       EventBus.off(STUDY_STARTED, onStudyStarted)
       EventBus.off(STUDY_START_FAILED, onStudyStartFailed)
       EventBus.off(STUDY_STOPPED, onStudyStopped)
@@ -207,6 +210,7 @@ export class MainScene extends Scene {
     }
     EventBus.on(PLAYER_COLORS, onPlayerColors)
     EventBus.on(PLAYER_EXPRESSION, onPlayerExpression)
+    EventBus.on(PLAYER_EQUIPMENT, onPlayerEquipment)
     EventBus.on(STUDY_STARTED, onStudyStarted)
     EventBus.on(STUDY_START_FAILED, onStudyStartFailed)
     EventBus.on(STUDY_STOPPED, onStudyStopped)
@@ -221,7 +225,13 @@ export class MainScene extends Scene {
   }
 
   get appearance() {
-    return this.player && { colors: this.player.colors, expression: this.player.expression }
+    return (
+      this.player && {
+        colors: this.player.colors,
+        expression: this.player.expression,
+        equipment: this.player.equipment,
+      }
+    )
   }
 
   private bindMoveKeys() {

@@ -8,8 +8,10 @@ import { ApiError } from '@/api/http'
 import { studyApi } from '@/api/study'
 import { EventBus } from '@/game/EventBus'
 import { HUD_LOGOUT, resetHud, updateHud } from '@/game/hud/hudState'
+import { SHOP_LOAD, SHOP_PURCHASE } from '@/game/hud/panels/ShopPanel'
 import {
   PLAYER_COLORS,
+  PLAYER_EQUIPMENT,
   PLAYER_EXPRESSION,
   PLAYER_NAME,
   STUDY_START_FAILED,
@@ -21,18 +23,21 @@ import {
 import { WARDROBE_SAVE } from '@/game/ui/WardrobePanel'
 import { connectWorld, disconnectWorld, sendPresenceRefresh } from '@/realtime/world'
 import { useAuthStore } from '@/stores/auth'
+import { useShopStore } from '@/stores/shop'
 import { useStudyStore } from '@/stores/study'
 
 const auth = useAuthStore()
 const study = useStudyStore()
+const shop = useShopStore()
 const router = useRouter()
-const savingWardrobe = ref(false)
+const saving = ref(false)
 let stopping: Promise<void> | null = null
 let disposed = false
 const displayName = computed(() => auth.user?.nickname ?? '')
 
 const avatarColors = computed(() => auth.user?.avatar_colors ?? undefined)
 const avatarExpression = computed(() => auth.user?.expression)
+const avatarEquipment = computed(() => auth.user?.equipment)
 
 watch(
   () => ({
@@ -40,7 +45,8 @@ watch(
     totalMs: study.totalMs,
     balanceMs: study.balanceMs,
     studying: study.studying,
-    saving: savingWardrobe.value,
+    saving: saving.value,
+    shopItems: shop.items,
   }),
   updateHud,
   { immediate: true },
@@ -58,15 +64,21 @@ function sendExpression() {
   EventBus.emit(PLAYER_EXPRESSION, avatarExpression.value)
 }
 
+function sendEquipment() {
+  EventBus.emit(PLAYER_EQUIPMENT, avatarEquipment.value)
+}
+
 function onSceneReady() {
   sendName()
   sendColors()
   sendExpression()
+  sendEquipment()
 }
 
 watch(displayName, sendName)
 watch(avatarColors, sendColors)
 watch(avatarExpression, sendExpression)
+watch(avatarEquipment, sendEquipment)
 
 function showToast(message: string) {
   if (disposed) return
@@ -74,14 +86,35 @@ function showToast(message: string) {
 }
 
 async function saveWardrobe(patch: AppearancePatch) {
-  savingWardrobe.value = true
+  saving.value = true
   try {
     await auth.updateAppearance(patch)
     sendPresenceRefresh()
   } catch (saveError) {
     showToast(saveError instanceof ApiError ? saveError.message : '서버에 연결할 수 없습니다.')
   } finally {
-    savingWardrobe.value = false
+    saving.value = false
+  }
+}
+
+async function loadShop() {
+  try {
+    const balanceMs = await shop.load()
+    if (balanceMs !== null) study.balanceMs = balanceMs
+  } catch {
+    showToast('아이템 목록을 불러오지 못했습니다.')
+  }
+}
+
+async function purchaseItem(itemId: string) {
+  saving.value = true
+  try {
+    study.balanceMs = await shop.purchase(itemId)
+  } catch (purchaseError) {
+    await loadShop()
+    showToast(purchaseError instanceof ApiError ? purchaseError.message : '서버에 연결할 수 없습니다.')
+  } finally {
+    saving.value = false
   }
 }
 
@@ -134,6 +167,8 @@ onMounted(() => {
   EventBus.on(STUDY_START_REQUEST, startStudy)
   EventBus.on(STUDY_STOP_REQUEST, stopStudy)
   EventBus.on(WARDROBE_SAVE, saveWardrobe)
+  EventBus.on(SHOP_LOAD, loadShop)
+  EventBus.on(SHOP_PURCHASE, purchaseItem)
   EventBus.on(HUD_LOGOUT, logout)
   window.addEventListener('pagehide', onPageHide)
   window.addEventListener('pageshow', onPageShow)
@@ -147,14 +182,17 @@ onBeforeUnmount(() => {
   EventBus.off(STUDY_START_REQUEST, startStudy)
   EventBus.off(STUDY_STOP_REQUEST, stopStudy)
   EventBus.off(WARDROBE_SAVE, saveWardrobe)
+  EventBus.off(SHOP_LOAD, loadShop)
+  EventBus.off(SHOP_PURCHASE, purchaseItem)
   EventBus.off(HUD_LOGOUT, logout)
   window.removeEventListener('pagehide', onPageHide)
   window.removeEventListener('pageshow', onPageShow)
+  shop.reset()
   resetHud()
 })
 
 async function logout() {
-  if (savingWardrobe.value) return
+  if (saving.value) return
   if (study.studying) await stopStudy()
   try {
     await auth.logout()
