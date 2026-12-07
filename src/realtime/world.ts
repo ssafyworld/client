@@ -14,6 +14,7 @@ export const WORLD_PLAYER_REMOVE = 'world:player-remove'
 export const WORLD_CORRECTION = 'world:correction'
 export const WORLD_CHAT = 'world:chat'
 export const WORLD_CHAT_REJECTED = 'world:chat-rejected'
+export const WORLD_GAME_TIME = 'world:game-time'
 export const CHAT_FOCUS = 'chat:focus'
 
 export type WorldStatus = 'idle' | 'connecting' | 'online' | 'reconnecting' | 'rejected' | 'offline'
@@ -33,6 +34,16 @@ export interface PlayerSnapshot {
   studying: boolean
   studyStartedAt: number | null
   expression: string
+}
+
+export type GamePhase = 'sunrise' | 'day' | 'sunset' | 'night'
+
+const GAME_PHASES: readonly string[] = ['sunrise', 'day', 'sunset', 'night']
+
+export interface GameTime {
+  phase: GamePhase
+  startedAt: number
+  endsAt: number
 }
 
 export interface ChatMessage {
@@ -65,6 +76,12 @@ interface PlayerSchema {
   expression: string
 }
 
+interface GameTimeSchema {
+  timePhase: string
+  timePhaseStartedAt: number
+  timePhaseEndsAt: number
+}
+
 interface StateCallbacks {
   onAdd: (
     property: 'players',
@@ -72,7 +89,7 @@ interface StateCallbacks {
     immediate?: boolean,
   ) => () => void
   onRemove: (property: 'players', handler: (player: PlayerSchema, sessionId: string) => void) => () => void
-  onChange: (instance: PlayerSchema, handler: () => void) => () => void
+  onChange: (instance: PlayerSchema | GameTimeSchema, handler: () => void) => () => void
 }
 
 const REJECT_MESSAGES: Record<string, string> = {
@@ -88,6 +105,8 @@ let room: Room | null = null
 let status: WorldStatus = 'idle'
 let statusMessage = ''
 let generation = 0
+let gameTime: GameTime | null = null
+let serverOffsetMs = 0
 const players = new Map<string, PlayerSnapshot>()
 
 function setStatus(next: WorldStatus, message = '') {
@@ -118,6 +137,24 @@ function clearPlayers() {
     EventBus.emit(WORLD_PLAYER_REMOVE, sessionId)
   }
   players.clear()
+}
+
+function readGameTime(state: GameTimeSchema) {
+  if (!GAME_PHASES.includes(state.timePhase)) return
+  if (state.timePhaseEndsAt <= state.timePhaseStartedAt) return
+  gameTime = {
+    phase: state.timePhase as GamePhase,
+    startedAt: state.timePhaseStartedAt,
+    endsAt: state.timePhaseEndsAt,
+  }
+  EventBus.emit(WORLD_GAME_TIME, gameTime)
+}
+
+function clearGameTime() {
+  serverOffsetMs = 0
+  if (!gameTime) return
+  gameTime = null
+  EventBus.emit(WORLD_GAME_TIME, null)
 }
 
 function readToken() {
@@ -173,6 +210,9 @@ function attach(joined: Room, current: number) {
   joined.onMessage('chat-rejected', (message: { reason: ChatRejectReason }) => {
     EventBus.emit(WORLD_CHAT_REJECTED, message.reason)
   })
+  joined.onMessage('server-time', (message: { now: number }) => {
+    if (Number.isFinite(message.now)) serverOffsetMs = message.now - Date.now()
+  })
 
   const callbacks = Callbacks.get(joined as never) as unknown as StateCallbacks
   callbacks.onAdd(
@@ -193,6 +233,9 @@ function attach(joined: Room, current: number) {
     players.delete(sessionId)
     EventBus.emit(WORLD_PLAYER_REMOVE, sessionId)
   })
+  const worldState = joined.state as GameTimeSchema
+  readGameTime(worldState)
+  callbacks.onChange(worldState, () => readGameTime(worldState))
 
   joined.onDrop(() => {
     if (current === generation) setStatus('reconnecting')
@@ -207,12 +250,14 @@ function attach(joined: Room, current: number) {
     if (current !== generation) return
     room = null
     clearPlayers()
+    clearGameTime()
     clearToken()
     setStatus('offline', '연결이 끊어졌습니다.')
   })
   joined.onError(() => {
     if (current !== generation) return
     clearPlayers()
+    clearGameTime()
     setStatus('offline', '연결 오류가 발생했습니다.')
   })
 
@@ -257,6 +302,7 @@ export async function disconnectWorld() {
   const leaving = room
   room = null
   clearPlayers()
+  clearGameTime()
   clearToken()
   setStatus('idle')
   if (leaving) await leaving.leave().catch(() => undefined)
@@ -272,6 +318,14 @@ export function getSelfSessionId() {
 
 export function getPlayers(): PlayerSnapshot[] {
   return Array.from(players.values())
+}
+
+export function getGameTime() {
+  return gameTime
+}
+
+export function serverNow() {
+  return Date.now() + serverOffsetMs
 }
 
 export function sendMove(message: MoveMessage) {
