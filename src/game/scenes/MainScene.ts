@@ -1,5 +1,6 @@
 import { Input, Scene, Tilemaps, type Types } from 'phaser'
 
+import { DayNight } from '@/game/dayNight'
 import { EventBus } from '@/game/EventBus'
 import { BUBBLE_KEY } from '@/game/objects/ChatBubbles'
 import {
@@ -29,13 +30,17 @@ import {
 import type { AppearancePatch } from '@/api/auth'
 import {
   CHAT_FOCUS,
+  type GameTime,
+  getGameTime,
   getPlayers,
   getSelfSessionId,
   type ChatMessage,
   type PlayerSnapshot,
   sendMove,
+  serverNow,
   WORLD_CHAT,
   WORLD_CORRECTION,
+  WORLD_GAME_TIME,
   WORLD_PLAYER_ADD,
   WORLD_PLAYER_CHANGE,
   WORLD_PLAYER_REMOVE,
@@ -76,6 +81,7 @@ export class MainScene extends Scene {
   private savingWardrobe = false
   private studyRequest: 'start' | 'stop' | null = null
   private remotes?: RemotePlayers
+  private dayNight?: DayNight
   private lastMoveSentAt = 0
   private lastMoveWasActive = false
 
@@ -160,13 +166,24 @@ export class MainScene extends Scene {
     })
     this.wardrobe = wardrobe
 
-    camera.ignore([title, wardrobe])
+    const labelCamera = this.cameras.add(0, 0, this.scale.width, this.scale.height)
+    labelCamera.setBounds(0, 0, map.widthInPixels, map.heightInPixels)
+    labelCamera.setZoom(CAMERA_ZOOM)
+    labelCamera.startFollow(this.player, true)
     const uiCamera = this.cameras.add(0, 0, this.scale.width, this.scale.height)
+
+    camera.ignore([title, wardrobe, this.player.studyLabel, this.player.nameLabel, this.player.chatBubbles])
+    labelCamera.ignore([floor, walls, this.player, this.player.eyes, title, wardrobe])
     uiCamera.ignore([floor, walls, this.player, this.player.eyes, this.player.studyLabel, this.player.nameLabel, this.player.chatBubbles])
 
-    const remotes = new RemotePlayers(this, (remote) =>
-      uiCamera.ignore([remote, remote.eyes, remote.studyLabel, remote.nameLabel, remote.chatBubbles]),
-    )
+    this.dayNight = new DayNight(this, camera, getGameTime())
+
+    const remotes = new RemotePlayers(this, (remote) => {
+      const labels = [remote.studyLabel, remote.nameLabel, remote.chatBubbles]
+      camera.ignore(labels)
+      labelCamera.ignore([remote, remote.eyes])
+      uiCamera.ignore([remote, remote.eyes, ...labels])
+    })
     this.remotes = remotes
     const onWorldAdd = (snapshot: PlayerSnapshot) => {
       if (snapshot.sessionId === getSelfSessionId()) {
@@ -191,6 +208,8 @@ export class MainScene extends Scene {
       speaker?.say(text)
     }
     EventBus.on(WORLD_CHAT, onWorldChat)
+    const onWorldGameTime = (next: GameTime | null) => this.dayNight?.setGameTime(next)
+    EventBus.on(WORLD_GAME_TIME, onWorldGameTime)
     for (const snapshot of getPlayers()) onWorldAdd(snapshot)
 
     const onPlayerColors = (colors?: readonly string[]) => this.player?.setColors(colors)
@@ -218,6 +237,7 @@ export class MainScene extends Scene {
       EventBus.off(WORLD_CORRECTION, onWorldCorrection)
       EventBus.off(CHAT_FOCUS, onChatFocus)
       EventBus.off(WORLD_CHAT, onWorldChat)
+      EventBus.off(WORLD_GAME_TIME, onWorldGameTime)
       remotes.clear()
       EventBus.off(WARDROBE_SAVE_SETTLED, onWardrobeSaveSettled)
       EventBus.off(WARDROBE_OPEN, onWardrobeOpen)
@@ -262,6 +282,7 @@ export class MainScene extends Scene {
 
   update(time: number, delta: number) {
     this.remotes?.update(delta)
+    this.dayNight?.update(serverNow())
     if (!this.player || !this.keys) return
     if (this.savingWardrobe || this.panelOpen || this.studyRequest === 'start') {
       this.player.move({ dx: 0, dy: 0 })

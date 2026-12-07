@@ -19,12 +19,28 @@ import {
   STUDY_STOPPED,
 } from '@/game/objects/Player'
 import { WARDROBE_OPEN, WARDROBE_SAVE, WARDROBE_SAVE_SETTLED } from '@/game/ui/WardrobePanel'
-import { connectWorld, disconnectWorld, sendPresenceRefresh } from '@/realtime/world'
+import {
+  WORLD_GAME_TIME,
+  connectWorld,
+  disconnectWorld,
+  getGameTime,
+  sendPresenceRefresh,
+  serverNow,
+  type GamePhase,
+  type GameTime,
+} from '@/realtime/world'
 import { useAuthStore } from '@/stores/auth'
 import { useStudyStore } from '@/stores/study'
 import { formatDuration } from '@/utils/duration'
 
 const TOAST_MS = 3000
+const CLOCK_TICK_MS = 1000
+const PHASE_LABELS: Record<GamePhase, string> = {
+  sunrise: '해돋이',
+  day: '낮',
+  sunset: '해질녘',
+  night: '밤',
+}
 
 const auth = useAuthStore()
 const study = useStudyStore()
@@ -35,6 +51,16 @@ const toast = ref('')
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 let stopping: Promise<void> | null = null
 const displayName = computed(() => auth.user?.nickname ?? '')
+const gameTime = ref<GameTime | null>(getGameTime())
+const clock = ref(serverNow())
+let clockTimer: ReturnType<typeof setInterval> | undefined
+const phaseLabel = computed(() => (gameTime.value ? PHASE_LABELS[gameTime.value.phase] : ''))
+const phaseRemaining = computed(() => (gameTime.value ? formatDuration(gameTime.value.endsAt - clock.value) : ''))
+
+function onGameTime(next: GameTime | null) {
+  gameTime.value = next
+  clock.value = serverNow()
+}
 
 const avatarColors = computed(() => auth.user?.avatar_colors ?? undefined)
 const avatarExpression = computed(() => auth.user?.expression)
@@ -129,6 +155,8 @@ onMounted(() => {
   EventBus.on(STUDY_START_REQUEST, startStudy)
   EventBus.on(STUDY_STOP_REQUEST, stopStudy)
   EventBus.on(WARDROBE_SAVE, saveWardrobe)
+  EventBus.on(WORLD_GAME_TIME, onGameTime)
+  clockTimer = setInterval(() => (clock.value = serverNow()), CLOCK_TICK_MS)
   window.addEventListener('pagehide', onPageHide)
   window.addEventListener('pageshow', onPageShow)
   void loadStudyStats()
@@ -140,6 +168,8 @@ onBeforeUnmount(() => {
   EventBus.off(STUDY_START_REQUEST, startStudy)
   EventBus.off(STUDY_STOP_REQUEST, stopStudy)
   EventBus.off(WARDROBE_SAVE, saveWardrobe)
+  EventBus.off(WORLD_GAME_TIME, onGameTime)
+  clearInterval(clockTimer)
   window.removeEventListener('pagehide', onPageHide)
   window.removeEventListener('pageshow', onPageShow)
   clearTimeout(toastTimer)
@@ -173,6 +203,9 @@ async function logout() {
       <span class="nickname">{{ displayName }}</span>
       <span class="study-time" title="총 공부 시간 / 남은 공부 시간">
         총 {{ formatDuration(study.totalMs) }} / 남은 {{ formatDuration(study.balanceMs) }}
+      </span>
+      <span v-if="gameTime" class="game-time" title="게임 시간 / 다음 단계까지">
+        {{ phaseLabel }} {{ phaseRemaining }}
       </span>
       <button class="wardrobe" :disabled="savingWardrobe" @click="openWardrobe">옷장</button>
       <button class="logout" :disabled="savingWardrobe" @click="logout">로그아웃</button>
@@ -210,7 +243,8 @@ async function logout() {
   font-size: 14px;
 }
 
-.study-time {
+.study-time,
+.game-time {
   font-variant-numeric: tabular-nums;
 }
 
