@@ -31,6 +31,7 @@ const study = useStudyStore()
 const shop = useShopStore()
 const router = useRouter()
 const saving = ref(false)
+const stoppingStudy = ref(false)
 let stopping: Promise<void> | null = null
 let disposed = false
 const displayName = computed(() => auth.user?.nickname ?? '')
@@ -45,7 +46,7 @@ watch(
     totalMs: study.totalMs,
     balanceMs: study.balanceMs,
     studying: study.studying,
-    saving: saving.value,
+    saving: saving.value || stoppingStudy.value,
     shopItems: shop.items,
   }),
   updateHud,
@@ -139,6 +140,7 @@ async function startStudy() {
 }
 
 function stopStudy() {
+  stoppingStudy.value = true
   stopping ??= studyApi
     .stop()
     .then(study.setStats)
@@ -147,6 +149,7 @@ function stopStudy() {
       study.studying = false
       sendPresenceRefresh()
       stopping = null
+      stoppingStudy.value = false
       EventBus.emit(STUDY_STOPPED)
     })
   return stopping

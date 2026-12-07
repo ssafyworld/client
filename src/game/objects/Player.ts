@@ -271,9 +271,13 @@ export class Player extends GameObjects.Sprite {
   }
 
   move({ dx, dy }: MoveInput) {
+    if (this.studying && (dx || dy)) {
+      this.emit(STUDY_STOP_REQUEST)
+      dx = 0
+      dy = 0
+    }
     this.moving = dx !== 0 || dy !== 0
     if (this.moving) {
-      if (this.studying) this.emit(STUDY_STOP_REQUEST)
       const scale = SPEED / Math.hypot(dx, dy)
       this.body.setVelocity(dx * scale, dy * scale)
       if (dx) this.facing = dx > 0 ? 'right' : 'left'
