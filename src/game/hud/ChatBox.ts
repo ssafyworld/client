@@ -11,13 +11,11 @@ import {
   nineSlice,
   PLATE_TEXT,
   TEXT,
-  WoodButton,
 } from '@/game/hud/style'
 import { getKeymap, keyName } from '@/game/input/keymap'
 import {
   CHAT_FOCUS,
   type ChatRejectReason,
-  connectWorld,
   getChatLog,
   getWorldStatus,
   sendChat,
@@ -78,8 +76,6 @@ export class ChatBox {
   private readonly underline: GameObjects.Rectangle
   private readonly track: GameObjects.NineSlice
   private readonly thumb: GameObjects.NineSlice
-  private readonly banner: GameObjects.Text
-  private readonly retry: WoodButton
   private readonly notice: GameObjects.Text
   private noticeTimer?: Phaser.Time.TimerEvent
   private lines: Line[] = []
@@ -97,7 +93,7 @@ export class ChatBox {
   ) {
     this.inputTop = scene.scale.height - 16 - INPUT_HEIGHT
     this.logTop = this.inputTop - GAP - this.logHeight
-    this.bounds = new Geom.Rectangle(LEFT, this.logTop - 96, WIDTH, scene.scale.height - this.logTop + 96)
+    this.bounds = new Geom.Rectangle(LEFT, this.logTop - 48, WIDTH, scene.scale.height - this.logTop + 48)
 
     this.panel = nineSlice(scene, LEFT, this.logTop, 'chat_panel', WIDTH, this.logHeight)
     const inputBack = nineSlice(scene, LEFT, this.inputTop, 'chat_input', WIDTH, INPUT_HEIGHT)
@@ -131,10 +127,8 @@ export class ChatBox {
     this.thumb.on('drag', (_pointer: unknown, _x: number, y: number) => this.dragTo(y))
 
     const bannerStyle = { ...PLATE_TEXT, backgroundColor: PAPER_COLOR, padding: { x: 10, y: 6 } }
-    this.banner = scene.add.text(LEFT, this.logTop - GAP, '', bannerStyle).setOrigin(0, 1)
-    this.retry = new WoodButton(scene, 0, this.logTop - GAP - 20, '다시 연결', () => void connectWorld())
     this.notice = scene.add
-      .text(LEFT, this.logTop - GAP - 44, '', { ...bannerStyle, color: ERROR_COLOR })
+      .text(LEFT, this.logTop - GAP, '', { ...bannerStyle, color: ERROR_COLOR })
       .setOrigin(0, 1)
       .setVisible(false)
 
@@ -147,7 +141,7 @@ export class ChatBox {
 
     scene.input.on('wheel', this.onWheel, this)
     scene.time.addEvent({ delay: CARET_BLINK_MS, loop: true, callback: () => this.blink() })
-    this.refreshStatus()
+    this.renderInput()
     this.refreshLog()
   }
 
@@ -195,18 +189,6 @@ export class ChatBox {
       this.offset = index >= 0 ? this.lines.length - 1 - index : this.maxOffset
     }
     this.renderLog()
-  }
-
-  refreshStatus() {
-    const { status, message } = getWorldStatus()
-    const failed = status === 'rejected' || status === 'offline'
-    let text = ''
-    if (status === 'reconnecting') text = '연결이 불안정합니다. 다시 연결하는 중...'
-    else if (status === 'connecting') text = '월드에 접속하는 중...'
-    else if (failed) text = message
-    this.banner.setText(text).setVisible(text !== '')
-    this.retry.setPosition(LEFT + this.banner.width + GAP + this.retry.width / 2, this.retry.y).setVisible(failed)
-    this.renderInput()
   }
 
   refreshKeys() {

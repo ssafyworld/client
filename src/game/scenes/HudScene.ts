@@ -16,7 +16,7 @@ import { actionFor, type ActionId, KEYMAP_CHANGED } from '@/game/input/keymap'
 import type { MainScene } from '@/game/scenes/MainScene'
 import { TAB_ICONS } from '@/game/ui/tabIcons'
 import { WARDROBE_SAVE, WardrobePanel } from '@/game/ui/WardrobePanel'
-import { WORLD_CHAT_LOG, WORLD_CHAT_REJECTED, WORLD_STATUS } from '@/realtime/world'
+import { getWorldStatus, WORLD_CHAT_LOG, WORLD_CHAT_REJECTED, WORLD_STATUS } from '@/realtime/world'
 
 export class HudScene extends Scene {
   private chat!: ChatBox
@@ -65,7 +65,7 @@ export class HudScene extends Scene {
       [HUD_STATE, () => this.refreshState()],
       [WORLD_CHAT_LOG, () => this.chat.refreshLog()],
       [WORLD_CHAT_REJECTED, (reason: Parameters<ChatBox['reject']>[0]) => this.chat.reject(reason)],
-      [WORLD_STATUS, () => this.chat.refreshStatus()],
+      [WORLD_STATUS, () => this.refreshConnection()],
       [KEYMAP_CHANGED, () => this.chat.refreshKeys()],
     ]
     for (const [event, handler] of subscriptions) EventBus.on(event, handler)
@@ -80,6 +80,7 @@ export class HudScene extends Scene {
     this.events.once('shutdown', release)
     this.events.once('destroy', release)
     this.refreshState()
+    this.refreshConnection()
   }
 
   update(time: number) {
@@ -97,7 +98,9 @@ export class HudScene extends Scene {
   }
 
   private get blocking() {
-    return hudState.saving || this.chat.active || this.openPanel !== undefined
+    return (
+      hudState.saving || this.overlay.connectionBlocking || this.chat.active || this.openPanel !== undefined
+    )
   }
 
   private refreshState() {
@@ -113,9 +116,16 @@ export class HudScene extends Scene {
     }
   }
 
+  private refreshConnection() {
+    const { status, message } = getWorldStatus()
+    this.overlay.setConnection(status, message)
+    if (this.overlay.connectionBlocking) this.chat.close()
+  }
+
   private onKeydown(event: KeyboardEvent) {
     if (this.handledKeys.has(event)) return
     this.handledKeys.add(event)
+    if (this.overlay.connectionBlocking) return
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return
     if (this.settings.capturing) {
       this.settings.capture(event.keyCode)

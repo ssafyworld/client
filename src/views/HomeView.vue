@@ -21,7 +21,12 @@ import {
   STUDY_STOPPED,
 } from '@/game/objects/Player'
 import { WARDROBE_SAVE } from '@/game/ui/WardrobePanel'
-import { connectWorld, disconnectWorld, sendPresenceRefresh } from '@/realtime/world'
+import {
+  connectWorld,
+  disconnectWorld,
+  sendPresenceRefresh,
+  WORLD_STUDY_SYNC,
+} from '@/realtime/world'
 import { useAuthStore } from '@/stores/auth'
 import { useShopStore } from '@/stores/shop'
 import { useStudyStore } from '@/stores/study'
@@ -127,6 +132,21 @@ async function loadStudyStats() {
   }
 }
 
+async function syncStudy() {
+  if (!study.studying) return
+  try {
+    const stat = await studyApi.get()
+    if (!study.studying || stopping || stat.studying) return
+    study.setStats(stat)
+    study.studying = false
+    sendPresenceRefresh()
+    EventBus.emit(STUDY_STOPPED)
+    showToast('연결이 끊겨 공부가 종료되었습니다.')
+  } catch {
+    showToast('공부 상태를 확인하지 못했습니다.')
+  }
+}
+
 async function startStudy() {
   try {
     study.setStats(await studyApi.start())
@@ -144,7 +164,10 @@ function stopStudy() {
   stopping ??= studyApi
     .stop()
     .then(study.setStats)
-    .catch(() => showToast('공부 시간 저장에 실패했습니다.'))
+    .catch((stopError) => {
+      if (stopError instanceof ApiError && stopError.status === 409) return loadStudyStats()
+      showToast('공부 시간 저장에 실패했습니다.')
+    })
     .finally(() => {
       study.studying = false
       sendPresenceRefresh()
@@ -173,6 +196,7 @@ onMounted(() => {
   EventBus.on(SHOP_LOAD, loadShop)
   EventBus.on(SHOP_PURCHASE, purchaseItem)
   EventBus.on(HUD_LOGOUT, logout)
+  EventBus.on(WORLD_STUDY_SYNC, syncStudy)
   window.addEventListener('pagehide', onPageHide)
   window.addEventListener('pageshow', onPageShow)
   void loadStudyStats()
@@ -188,6 +212,7 @@ onBeforeUnmount(() => {
   EventBus.off(SHOP_LOAD, loadShop)
   EventBus.off(SHOP_PURCHASE, purchaseItem)
   EventBus.off(HUD_LOGOUT, logout)
+  EventBus.off(WORLD_STUDY_SYNC, syncStudy)
   window.removeEventListener('pagehide', onPageHide)
   window.removeEventListener('pageshow', onPageShow)
   shop.reset()
