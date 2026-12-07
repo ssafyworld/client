@@ -4,10 +4,10 @@ import { EventBus } from '@/game/EventBus'
 import { BUBBLE_KEY } from '@/game/objects/ChatBubbles'
 import {
   AVATARS,
-  type Expression,
   EYES_KEY,
   Player,
   PLAYER_COLORS,
+  PLAYER_EXPRESSION,
   PLAYER_NAME,
   STUDY_EYES_KEY,
   STUDY_KEY,
@@ -16,17 +16,23 @@ import {
   STUDY_STARTED,
   STUDY_STOP_REQUEST,
   STUDY_STOPPED,
+  toExpression,
 } from '@/game/objects/Player'
 import { RemotePlayers } from '@/game/objects/RemotePlayers'
-import { COSTUME_SAVE, COSTUME_SAVE_SETTLED, CostumePanel } from '@/game/ui/CostumePanel'
-import { EXPRESSION_SELECT, ExpressionPanel } from '@/game/ui/ExpressionPanel'
+import {
+  WARDROBE_ICONS,
+  WARDROBE_OPEN,
+  WARDROBE_SAVE,
+  WARDROBE_SAVE_SETTLED,
+  WardrobePanel,
+} from '@/game/ui/WardrobePanel'
+import type { AppearancePatch } from '@/api/auth'
 import {
   CHAT_FOCUS,
   getPlayers,
   getSelfSessionId,
   type ChatMessage,
   type PlayerSnapshot,
-  sendExpression,
   sendMove,
   WORLD_CHAT,
   WORLD_CORRECTION,
@@ -66,9 +72,8 @@ function findWalkablePoint(
 export class MainScene extends Scene {
   private player?: Player
   private keys?: MoveKeys
-  private costume?: CostumePanel
-  private expressions?: ExpressionPanel
-  private savingCostume = false
+  private wardrobe?: WardrobePanel
+  private savingWardrobe = false
   private studyRequest: 'start' | 'stop' | null = null
   private remotes?: RemotePlayers
   private lastMoveSentAt = 0
@@ -83,6 +88,7 @@ export class MainScene extends Scene {
     this.load.tilemapTiledJSON('test-map', 'maps/test.tmj')
     this.load.image('test-tiles', 'tiles/test-tiles.png')
     this.load.image('window', 'ui/window.png')
+    for (const { key, path } of WARDROBE_ICONS) this.load.image(key, path)
     this.load.atlas(BUBBLE_KEY, 'ui/bubble.png', 'ui/bubble.json')
     for (const avatar of AVATARS) {
       this.load.aseprite(avatar, `characters/${avatar}.png`, `characters/${avatar}.json`)
@@ -128,28 +134,14 @@ export class MainScene extends Scene {
       }
       keyboard.on('keydown-F', (event: KeyboardEvent) => {
         const player = this.player
-        if (!player || event.repeat || this.savingCostume || this.panelOpen) return
+        if (!player || event.repeat || this.savingWardrobe || this.panelOpen) return
         if (player.studying) this.requestStudy('stop')
         else if (!player.moving) this.requestStudy('start')
       })
       keyboard.on('keydown-C', (event: KeyboardEvent) => {
-        const player = this.player
-        const costume = this.costume
-        if (!player || !costume || event.repeat || this.savingCostume || this.expressions?.isOpen) return
-        if (costume.isOpen) costume.close()
-        else costume.open(player.colors)
+        if (!event.repeat) this.toggleWardrobe()
       })
-      keyboard.on('keydown-E', (event: KeyboardEvent) => {
-        const player = this.player
-        const expressions = this.expressions
-        if (!player || !expressions || event.repeat || this.savingCostume || this.costume?.isOpen) return
-        if (expressions.isOpen) expressions.close()
-        else expressions.open(player.expression)
-      })
-      keyboard.on('keydown-ESC', () => {
-        this.costume?.close()
-        this.expressions?.close()
-      })
+      keyboard.on('keydown-ESC', () => this.wardrobe?.cancel())
     }
 
     const title = this.add
@@ -161,22 +153,14 @@ export class MainScene extends Scene {
       .setOrigin(0.5, 0)
       .setScrollFactor(0)
 
-    const costume = new CostumePanel(this, this.scale.width / 2, this.scale.height / 2, 'chick')
-    costume.on(COSTUME_SAVE, (colors: string[]) => {
-      this.savingCostume = true
-      EventBus.emit(COSTUME_SAVE, colors)
+    const wardrobe = new WardrobePanel(this, this.scale.width / 2, this.scale.height / 2, 'chick')
+    wardrobe.on(WARDROBE_SAVE, (patch: AppearancePatch) => {
+      this.savingWardrobe = true
+      EventBus.emit(WARDROBE_SAVE, patch)
     })
-    this.costume = costume
+    this.wardrobe = wardrobe
 
-    const expressions = new ExpressionPanel(this, this.scale.width / 2, this.scale.height / 2, 'chick')
-    expressions.on(EXPRESSION_SELECT, (expression: Expression) => {
-      this.player?.setExpression(expression)
-      sendExpression(expression)
-      expressions.close()
-    })
-    this.expressions = expressions
-
-    camera.ignore([title, costume, expressions])
+    camera.ignore([title, wardrobe])
     const uiCamera = this.cameras.add(0, 0, this.scale.width, this.scale.height)
     uiCamera.ignore([floor, walls, this.player, this.player.eyes, this.player.studyLabel, this.player.nameLabel, this.player.chatBubbles])
 
@@ -187,7 +171,6 @@ export class MainScene extends Scene {
     const onWorldAdd = (snapshot: PlayerSnapshot) => {
       if (snapshot.sessionId === getSelfSessionId()) {
         this.player?.body.reset(snapshot.x, snapshot.y)
-        if (this.player && this.player.expression !== snapshot.expression) sendExpression(this.player.expression)
       } else remotes.upsert(snapshot)
     }
     const onWorldChange = (snapshot: PlayerSnapshot) => {
@@ -211,6 +194,7 @@ export class MainScene extends Scene {
     for (const snapshot of getPlayers()) onWorldAdd(snapshot)
 
     const onPlayerColors = (colors?: readonly string[]) => this.player?.setColors(colors)
+    const onPlayerExpression = (expression?: string) => this.player?.setExpression(toExpression(expression ?? ''))
     const onStudyStarted = () => {
       this.studyRequest = null
       this.player?.startStudy()
@@ -223,9 +207,10 @@ export class MainScene extends Scene {
       this.player?.stopStudy()
     }
     const onPlayerName = (name: string) => this.player?.setDisplayName(name)
-    const onCostumeSaveSettled = () => {
-      this.savingCostume = false
+    const onWardrobeSaveSettled = () => {
+      this.savingWardrobe = false
     }
+    const onWardrobeOpen = () => this.toggleWardrobe()
     const offEvents = () => {
       EventBus.off(WORLD_PLAYER_ADD, onWorldAdd)
       EventBus.off(WORLD_PLAYER_CHANGE, onWorldChange)
@@ -234,19 +219,23 @@ export class MainScene extends Scene {
       EventBus.off(CHAT_FOCUS, onChatFocus)
       EventBus.off(WORLD_CHAT, onWorldChat)
       remotes.clear()
-      EventBus.off(COSTUME_SAVE_SETTLED, onCostumeSaveSettled)
+      EventBus.off(WARDROBE_SAVE_SETTLED, onWardrobeSaveSettled)
+      EventBus.off(WARDROBE_OPEN, onWardrobeOpen)
       EventBus.off(PLAYER_COLORS, onPlayerColors)
+      EventBus.off(PLAYER_EXPRESSION, onPlayerExpression)
       EventBus.off(STUDY_STARTED, onStudyStarted)
       EventBus.off(STUDY_START_FAILED, onStudyStartFailed)
       EventBus.off(STUDY_STOPPED, onStudyStopped)
       EventBus.off(PLAYER_NAME, onPlayerName)
     }
     EventBus.on(PLAYER_COLORS, onPlayerColors)
+    EventBus.on(PLAYER_EXPRESSION, onPlayerExpression)
     EventBus.on(STUDY_STARTED, onStudyStarted)
     EventBus.on(STUDY_START_FAILED, onStudyStartFailed)
     EventBus.on(STUDY_STOPPED, onStudyStopped)
     EventBus.on(PLAYER_NAME, onPlayerName)
-    EventBus.on(COSTUME_SAVE_SETTLED, onCostumeSaveSettled)
+    EventBus.on(WARDROBE_SAVE_SETTLED, onWardrobeSaveSettled)
+    EventBus.on(WARDROBE_OPEN, onWardrobeOpen)
     this.events.once('shutdown', offEvents)
     this.events.once('destroy', offEvents)
 
@@ -254,7 +243,15 @@ export class MainScene extends Scene {
   }
 
   private get panelOpen() {
-    return Boolean(this.costume?.isOpen || this.expressions?.isOpen)
+    return Boolean(this.wardrobe?.isOpen)
+  }
+
+  private toggleWardrobe() {
+    const player = this.player
+    const wardrobe = this.wardrobe
+    if (!player || !wardrobe || this.savingWardrobe) return
+    if (wardrobe.isOpen) wardrobe.cancel()
+    else wardrobe.open(player.colors, player.expression)
   }
 
   private requestStudy(kind: 'start' | 'stop') {
@@ -266,7 +263,7 @@ export class MainScene extends Scene {
   update(time: number, delta: number) {
     this.remotes?.update(delta)
     if (!this.player || !this.keys) return
-    if (this.savingCostume || this.panelOpen || this.studyRequest === 'start') {
+    if (this.savingWardrobe || this.panelOpen || this.studyRequest === 'start') {
       this.player.move({ dx: 0, dy: 0 })
     } else {
       const k = this.keys

@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
-import { authApi, type LoginPayload, type Me, type SignupPayload } from '@/api/auth'
+import { type AppearancePatch, authApi, type LoginPayload, type Me, type SignupPayload } from '@/api/auth'
 import { ApiError } from '@/api/http'
 
 export const useAuthStore = defineStore('auth', () => {
@@ -37,8 +37,8 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = await authApi.setNickname(nickname)
   }
 
-  async function setAvatarColors(colors: string[]) {
-    user.value = await authApi.setAvatarColors(colors)
+  async function updateAppearance(patch: AppearancePatch) {
+    user.value = await authApi.updateAppearance(patch)
   }
 
   async function logout() {
@@ -50,5 +50,5 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = null
   }
 
-  return { user, init, signup, login, refresh, setNickname, setAvatarColors, logout }
+  return { user, init, signup, login, refresh, setNickname, updateAppearance, logout }
 })

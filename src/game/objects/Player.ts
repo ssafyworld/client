@@ -12,6 +12,10 @@ export const STUDY_KEY = 'chick_study'
 export const STUDY_EYES_KEY = 'chick_study_eyes'
 export const EXPRESSIONS = ['default', 'frown', 'x', 'cry', 'smile', 'angry', 'blank'] as const
 export type Expression = (typeof EXPRESSIONS)[number]
+
+export function toExpression(value: string): Expression {
+  return (EXPRESSIONS as readonly string[]).includes(value) ? (value as Expression) : 'default'
+}
 const SCALE = 2
 const BODY_WIDTH = 20
 const BODY_HEIGHT = 6
@@ -36,6 +40,7 @@ export const STUDY_START_FAILED = 'study-start-failed'
 export const STUDY_STOPPED = 'study-stopped'
 export const PLAYER_NAME = 'player-name'
 export const PLAYER_COLORS = 'player-colors'
+export const PLAYER_EXPRESSION = 'player-expression'
 
 export type MoveInput = { dx: number; dy: number }
 export type Facing = 'left' | 'right'
