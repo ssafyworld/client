@@ -1,4 +1,4 @@
-import { GameObjects, Physics, type Scene, Scenes, type Types } from 'phaser'
+import { Animations, type Cameras, GameObjects, Math as PhaserMath, Physics, type Scene, Scenes, type Time, type Types } from 'phaser'
 
 import { FONT_FAMILY } from '@/game/hud/style'
 import { acquireAvatarTexture, releaseAvatarTexture } from '@/game/objects/bodyPalette'
@@ -23,16 +23,25 @@ const BODY_HEIGHT = 6
 const BODY_OFFSET_X = 21.5
 const BODY_OFFSET_Y = 51.5
 const SPEED = 260
+const ONE_SHOT_ANIMS: readonly string[] = ['attack', 'attack_walk', 'faint_fall']
 const REMOTE_STUDY_TEXT = '공부 중'
 const HEAD_TOP = 8
 const HAT_TOP = 1
 const LABEL_GAP = 4
+const IMPACT_FRAME = 3
+const FLASH_COLOR = 0xffffff
 const LABEL_STYLE: Types.GameObjects.Text.TextStyle = {
   fontFamily: FONT_FAMILY,
   fontSize: '18px',
   color: '#ffffff',
   stroke: '#333333',
   strokeThickness: 4,
+}
+const HEARTS_STYLE: Types.GameObjects.Text.TextStyle = {
+  ...LABEL_STYLE,
+  fontSize: '12px',
+  color: '#ff6b6b',
+  strokeThickness: 3,
 }
 
 export const STUDY_START_REQUEST = 'study-start-request'
@@ -66,7 +75,7 @@ function createAsepriteAnims(sprite: GameObjects.Sprite, jsonKey: string, textur
       frame: f.filename,
       duration: f.duration,
     }))
-    sprite.anims.create({ key: tag.name, frames, repeat: -1 })
+    sprite.anims.create({ key: tag.name, frames, repeat: ONE_SHOT_ANIMS.includes(tag.name) ? 0 : -1 })
   }
 }
 
@@ -76,6 +85,11 @@ export class Player extends GameObjects.Sprite {
   moving = false
   studyStartedAt: number | null = null
   private remoteStudying = false
+  private attacking = false
+  private fainted = false
+  private flashTimer?: Time.TimerEvent
+  private hitStopTimer?: Time.TimerEvent
+  private heartsLabel?: GameObjects.Text
   private remoteStudyStartedAt: number | null = null
   readonly studyLabel: GameObjects.Text
   readonly nameLabel: GameObjects.Text
@@ -110,6 +124,50 @@ export class Player extends GameObjects.Sprite {
     this.nameLabel = scene.add.text(x, y, '', LABEL_STYLE).setOrigin(0.5, 1).setVisible(false)
     this.chatBubbles = new ChatBubbles(scene)
     scene.events.on(Scenes.Events.POST_UPDATE, this.onPostUpdate, this)
+    this.on(Animations.Events.ANIMATION_COMPLETE, this.onAnimationComplete, this)
+  }
+
+  attack() {
+    if (this.fainted) return
+    this.attacking = true
+    this.play(this.moving ? 'attack_walk' : 'attack')
+  }
+
+  flash(durationMs: number, dimmed: Cameras.Scene2D.Camera, bright: Cameras.Scene2D.Camera) {
+    const sprites = [this, ...this.layers]
+    for (const sprite of sprites) {
+      sprite.setTintFill(FLASH_COLOR)
+      sprite.cameraFilter = dimmed.id
+    }
+    this.flashTimer?.remove()
+    this.flashTimer = this.scene.time.delayedCall(durationMs, () => {
+      for (const sprite of sprites) {
+        sprite.clearTint()
+        sprite.cameraFilter = bright.id
+      }
+    })
+  }
+
+  hitStop(durationMs: number) {
+    this.anims.pause(this.attacking ? this.anims.currentAnim?.frames[IMPACT_FRAME] : undefined)
+    this.hitStopTimer?.remove()
+    this.hitStopTimer = this.scene.time.delayedCall(durationMs, () => {
+      this.hitStopTimer = undefined
+      this.anims.resume()
+    })
+  }
+
+  setFainted(fainted: boolean) {
+    if (this.fainted === fainted) return
+    this.fainted = fainted
+    this.attacking = false
+    if (fainted) this.play('faint_fall')
+    else this.playCurrentAnimation()
+  }
+
+  private onAnimationComplete(animation: Animations.Animation) {
+    if (animation.key === 'faint_fall') this.play('faint_loop')
+    else if (this.attacking) this.playCurrentAnimation()
   }
 
   private feetY() {
@@ -129,7 +187,7 @@ export class Player extends GameObjects.Sprite {
       const key = studySheet ? layer.studyKey : layer.key
       const variant = layerVariant(layer, this.currentEquipment, this.currentExpression)
       const frame = `${variant}_${this.frame.name}`
-      const shown = variant !== null && this.scene.textures.get(key).has(frame)
+      const shown = key !== null && variant !== null && this.scene.textures.get(key).has(frame)
       if (shown) {
         if (sprite.texture.key === key) sprite.setFrame(frame)
         else sprite.setTexture(key, frame)
@@ -165,6 +223,17 @@ export class Player extends GameObjects.Sprite {
     this.updateLabels()
   }
 
+  addHeartsLabel() {
+    this.heartsLabel = this.scene.add.text(this.x, this.y, '', HEARTS_STYLE).setOrigin(0.5, 1)
+    return this.heartsLabel
+  }
+
+  setHearts(hearts: number, max: number) {
+    const filled = PhaserMath.Clamp(hearts, 0, max)
+    this.heartsLabel?.setText('♥'.repeat(filled) + '♡'.repeat(max - filled))
+    this.updateLabels()
+  }
+
   say(text: string, now = Date.now()) {
     this.chatBubbles.push(text, now)
     this.updateLabels(now)
@@ -187,7 +256,7 @@ export class Player extends GameObjects.Sprite {
   setRemoteMotion(facing: Facing, moving: boolean) {
     this.facing = facing
     this.moving = moving
-    if (!this.studying) this.play(moving ? 'walk' : 'idle', true)
+    this.playMotion()
     this.setFlipX(facing === 'left')
   }
 
@@ -206,8 +275,15 @@ export class Player extends GameObjects.Sprite {
     this.playCurrentAnimation()
   }
 
+  private playMotion() {
+    if (this.hitStopTimer || this.studying || this.attacking || this.fainted) return
+    this.play(this.moving ? 'walk' : 'idle', true)
+  }
+
   private playCurrentAnimation() {
-    if (this.studying) this.play('study')
+    this.attacking = false
+    if (this.fainted) this.play('faint_loop', true)
+    else if (this.studying) this.play('study')
     else this.play(this.moving ? 'walk' : 'idle')
   }
 
@@ -220,6 +296,11 @@ export class Player extends GameObjects.Sprite {
       this.nameLabel.setPosition(x, bottom)
       applyDepth(this.nameLabel, this.depth)
       bottom -= this.nameLabel.height + LABEL_GAP
+    }
+    if (this.heartsLabel) {
+      this.heartsLabel.setPosition(x, bottom)
+      applyDepth(this.heartsLabel, this.depth)
+      bottom -= this.heartsLabel.height + LABEL_GAP
     }
     if (this.studying) {
       const startedAt = this.studyStartedAt ?? this.remoteStudyStartedAt
@@ -260,9 +341,12 @@ export class Player extends GameObjects.Sprite {
   override destroy(fromScene?: boolean) {
     const scene = this.scene
     scene?.events.off(Scenes.Events.POST_UPDATE, this.onPostUpdate, this)
+    this.flashTimer?.remove()
+    this.hitStopTimer?.remove()
     for (const layer of this.layers) layer.destroy()
     this.studyLabel.destroy()
     this.nameLabel.destroy()
+    this.heartsLabel?.destroy()
     this.chatBubbles.destroy()
     super.destroy(fromScene)
     if (scene) {
@@ -285,7 +369,7 @@ export class Player extends GameObjects.Sprite {
     } else {
       this.body.setVelocity(0, 0)
     }
-    if (!this.studying) this.play(this.moving ? 'walk' : 'idle', true)
+    this.playMotion()
     this.setFlipX(this.facing === 'left')
   }
 }

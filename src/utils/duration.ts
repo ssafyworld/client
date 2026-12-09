@@ -8,6 +8,7 @@ export function formatDuration(ms: number) {
 }
 
 export function formatBalance(ms: number) {
-  const minutes = Math.floor(Math.max(0, ms) / 60_000)
-  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`
+  const minutes = Math.floor(Math.abs(ms) / 60_000)
+  const sign = ms < 0 && minutes > 0 ? '-' : ''
+  return `${sign}${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`
 }

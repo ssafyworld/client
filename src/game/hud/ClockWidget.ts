@@ -4,6 +4,7 @@ import { formatDate, formatGameClock, gameMinutesAt } from '@/game/gameClock'
 import { hudState } from '@/game/hud/hudState'
 import { ART_SCALE, DARK_TEXT, HUD_ATLAS, TEXT } from '@/game/hud/style'
 import type { Tooltip } from '@/game/hud/Tooltip'
+import { getSurvivalGameTime, survivalNow } from '@/realtime/survival'
 import { type GamePhase, getGameTime, serverNow } from '@/realtime/world'
 import { formatBalance, formatDuration } from '@/utils/duration'
 
@@ -45,8 +46,9 @@ export class ClockWidget extends GameObjects.Container {
   }
 
   tick() {
-    const gameTime = getGameTime()
-    const now = serverNow()
+    const survival = getSurvivalGameTime()
+    const gameTime = survival ?? getGameTime()
+    const now = survival ? survivalNow() : serverNow()
     const frame = `dial_${gameTime?.phase ?? 'day'}`
     if (this.dial.frame.name !== frame) this.dial.setFrame(frame)
     this.date.setText(formatDate(new Date(now)))

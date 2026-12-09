@@ -18,6 +18,8 @@ export const ACTIONS = [
   { id: 'settings', label: '게임 설정', key: KeyCodes.O },
   { id: 'profile', label: '프로필', key: KeyCodes.P },
   { id: 'shop', label: '상점', key: KeyCodes.B },
+  { id: 'attack', label: '공격', key: KeyCodes.SPACE },
+  { id: 'steal', label: '시간 뺏기', key: KeyCodes.E },
 ] as const
 
 export type ActionId = (typeof ACTIONS)[number]['id']
@@ -49,14 +51,27 @@ function defaults() {
 
 function load(): Keymap {
   const result = defaults()
+  const missing: ActionId[] = []
+  const taken = new Set<number>()
   try {
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') as Partial<Record<ActionId, unknown>> | null
     for (const { id } of ACTIONS) {
       const keyCode = stored?.[id]
-      if (isBindable(keyCode)) result[id] = keyCode
+      if (!isBindable(keyCode)) {
+        missing.push(id)
+        continue
+      }
+      result[id] = keyCode
+      taken.add(keyCode)
     }
   } catch {
     return defaults()
+  }
+  const free: number[] = ACTIONS.map(({ key }) => key).filter((key) => !taken.has(key))
+  for (const id of missing) {
+    const keyCode = free.includes(result[id]) ? result[id] : free[0]!
+    result[id] = keyCode
+    free.splice(free.indexOf(keyCode), 1)
   }
   return new Set(Object.values(result)).size === ACTIONS.length ? result : defaults()
 }
