@@ -18,7 +18,7 @@ export class ProfilePanel extends HudPanel {
     this.stats.setText([
       `닉네임  ${hudState.nickname}`,
       `총 공부 시간  ${formatDuration(hudState.totalMs)}`,
-      `남은 공부 시간  ${formatDuration(hudState.balanceMs)}`,
+      `남은 공부 시간  ${hudState.balanceMs < 0 ? '-' : ''}${formatDuration(Math.abs(hudState.balanceMs))}`,
     ])
   }
 }

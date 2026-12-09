@@ -5,7 +5,14 @@ const START_TIMEOUT_MS = 5000
 export interface StudyStat {
   total_ms: number
   balance_ms: number
+  debt_ms: number
   studying: boolean
+}
+
+export interface StolenBalance {
+  balance_ms: number
+  debt_ms: number
+  steal_seq: number
 }
 
 export interface StudyStopResult extends StudyStat {

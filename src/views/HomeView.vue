@@ -22,10 +22,20 @@ import {
 } from '@/game/objects/Player'
 import { WARDROBE_SAVE } from '@/game/ui/WardrobePanel'
 import {
+  connectSurvival,
+  leaveSurvival,
+  prepareSurvival,
+  SURVIVAL_BALANCE,
+  SURVIVAL_EXIT,
+} from '@/realtime/survival'
+import {
   connectWorld,
   disconnectWorld,
   sendPresenceRefresh,
+  WORLD_STATUS,
   WORLD_STUDY_SYNC,
+  WORLD_SURVIVAL_GO,
+  type WorldStatus,
 } from '@/realtime/world'
 import { useAuthStore } from '@/stores/auth'
 import { useShopStore } from '@/stores/shop'
@@ -38,6 +48,9 @@ const router = useRouter()
 const saving = ref(false)
 const stoppingStudy = ref(false)
 let stopping: Promise<void> | null = null
+let starting: Promise<void> | null = null
+let attemptedMatch: number | null = null
+let statsStale = false
 let disposed = false
 const displayName = computed(() => auth.user?.nickname ?? '')
 
@@ -49,7 +62,7 @@ watch(
   () => ({
     nickname: displayName.value,
     totalMs: study.totalMs,
-    balanceMs: study.balanceMs,
+    balanceMs: study.balanceMs - study.debtMs,
     studying: study.studying,
     saving: saving.value || stoppingStudy.value,
     shopItems: shop.items,
@@ -147,7 +160,13 @@ async function syncStudy() {
   }
 }
 
-async function startStudy() {
+function startStudy() {
+  starting = requestStudyStart().finally(() => {
+    starting = null
+  })
+}
+
+async function requestStudyStart() {
   try {
     study.setStats(await studyApi.start())
     study.studying = true
@@ -178,6 +197,29 @@ function stopStudy() {
   return stopping
 }
 
+async function enterSurvival(match: number) {
+  if (match === attemptedMatch) return
+  attemptedMatch = match
+  prepareSurvival()
+  await starting
+  if (study.studying) await stopStudy()
+  await disconnectWorld()
+  if (disposed) return
+  await connectSurvival(match)
+}
+
+function exitSurvival(message: string) {
+  statsStale = true
+  showToast(message)
+  void connectWorld()
+}
+
+function onWorldStatus(status: WorldStatus) {
+  if (status !== 'online' || !statsStale) return
+  statsStale = false
+  void loadStudyStats()
+}
+
 function onPageHide() {
   if (!study.studying) return
   studyApi.stopOnUnload()
@@ -197,6 +239,10 @@ onMounted(() => {
   EventBus.on(SHOP_PURCHASE, purchaseItem)
   EventBus.on(HUD_LOGOUT, logout)
   EventBus.on(WORLD_STUDY_SYNC, syncStudy)
+  EventBus.on(WORLD_STATUS, onWorldStatus)
+  EventBus.on(WORLD_SURVIVAL_GO, enterSurvival)
+  EventBus.on(SURVIVAL_EXIT, exitSurvival)
+  EventBus.on(SURVIVAL_BALANCE, study.applyStolenBalance)
   window.addEventListener('pagehide', onPageHide)
   window.addEventListener('pageshow', onPageShow)
   void loadStudyStats()
@@ -205,6 +251,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   disposed = true
   if (study.studying) void stopStudy()
+  void leaveSurvival()
   void disconnectWorld()
   EventBus.off(STUDY_START_REQUEST, startStudy)
   EventBus.off(STUDY_STOP_REQUEST, stopStudy)
@@ -213,6 +260,10 @@ onBeforeUnmount(() => {
   EventBus.off(SHOP_PURCHASE, purchaseItem)
   EventBus.off(HUD_LOGOUT, logout)
   EventBus.off(WORLD_STUDY_SYNC, syncStudy)
+  EventBus.off(WORLD_STATUS, onWorldStatus)
+  EventBus.off(WORLD_SURVIVAL_GO, enterSurvival)
+  EventBus.off(SURVIVAL_EXIT, exitSurvival)
+  EventBus.off(SURVIVAL_BALANCE, study.applyStolenBalance)
   window.removeEventListener('pagehide', onPageHide)
   window.removeEventListener('pageshow', onPageShow)
   shop.reset()
@@ -224,6 +275,7 @@ async function logout() {
   if (study.studying) await stopStudy()
   try {
     await auth.logout()
+    await leaveSurvival()
     await disconnectWorld()
     study.reset()
     await router.push({ name: 'login' })

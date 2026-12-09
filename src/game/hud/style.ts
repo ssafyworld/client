@@ -64,6 +64,12 @@ export class WoodButton extends GameObjects.Container {
     this.setText(label)
   }
 
+  onHover(enter: () => void, leave: () => void) {
+    this.hit.on('pointerover', enter)
+    this.hit.on('pointerout', leave)
+    return this
+  }
+
   setSelected(selected: boolean) {
     this.selected = selected
     this.paint()

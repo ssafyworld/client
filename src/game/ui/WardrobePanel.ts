@@ -3,7 +3,13 @@ import { GameObjects, Input, type Scene, type Textures, type Types } from 'phase
 import type { AppearancePatch } from '@/api/auth'
 import { hudState } from '@/game/hud/hudState'
 import { titleBar } from '@/game/hud/panels/HudPanel'
-import { addChickIcon, drawChickLayers, PREVIEW_FRAME } from '@/game/objects/chickLayers'
+import {
+  addChickIcon,
+  drawChickLayers,
+  PREVIEW_FRAME,
+  previewFrame,
+  WEAPON_PREVIEW_FRAME,
+} from '@/game/objects/chickLayers'
 import { type Expression, EXPRESSIONS } from '@/game/objects/Player'
 import {
   closeButton,
@@ -84,6 +90,7 @@ const TABS = [
   { key: 'hat', title: '모자' },
   { key: 'glasses', title: '안경' },
   { key: 'top', title: '상의' },
+  { key: 'weapon', title: '무기' },
 ] as const
 
 type TabKey = (typeof TABS)[number]['key']
@@ -92,7 +99,8 @@ const toRgb = (hex: string) => parseInt(hex.slice(1), 16)
 
 export class WardrobePanel extends GameObjects.Container {
   private readonly preview: Textures.CanvasTexture
-  private readonly basePixels: ImageData
+  private readonly basePixels: Map<string, ImageData>
+  private tab: TabKey = 'color'
   private readonly swatches: GameObjects.Rectangle[]
   private readonly sliders: Record<keyof Hsv, Slider>
   private readonly hexLabel: GameObjects.Text
@@ -119,18 +127,14 @@ export class WardrobePanel extends GameObjects.Container {
     if (!preview) throw new Error('failed to create wardrobe preview texture')
     this.preview = preview
     const ctx = preview.getContext()
-    ctx.drawImage(
-      frame.source.image as CanvasImageSource,
-      frame.cutX,
-      frame.cutY,
-      frame.cutWidth,
-      frame.cutHeight,
-      0,
-      0,
-      frame.cutWidth,
-      frame.cutHeight,
+    this.basePixels = new Map(
+      [PREVIEW_FRAME, WEAPON_PREVIEW_FRAME].map((name) => {
+        const { source, cutX, cutY, cutWidth, cutHeight } = scene.textures.getFrame(avatar, name)
+        ctx.clearRect(0, 0, cutWidth, cutHeight)
+        ctx.drawImage(source.image as CanvasImageSource, cutX, cutY, cutWidth, cutHeight, 0, 0, cutWidth, cutHeight)
+        return [name, ctx.getImageData(0, 0, cutWidth, cutHeight)] as const
+      }),
     )
-    this.basePixels = ctx.getImageData(0, 0, frame.cutWidth, frame.cutHeight)
 
     const top = -HEIGHT / 2
     const background = nineSlice(scene, -WIDTH / 2, top, 'window_frame', WIDTH, HEIGHT, WINDOW_CORNER).setInteractive()
@@ -165,7 +169,10 @@ export class WardrobePanel extends GameObjects.Container {
       const ty = top + 90
       const button = nineSlice(scene, tx - TAB_WIDTH / 2, ty - TAB_HEIGHT / 2, 'window_button', TAB_WIDTH, TAB_HEIGHT)
         .setInteractive({ useHandCursor: true })
-        .on(Input.Events.GAMEOBJECT_POINTER_DOWN, () => this.selectTab(key))
+        .on(Input.Events.GAMEOBJECT_POINTER_DOWN, () => {
+          this.selectTab(key)
+          this.refresh()
+        })
       const image = scene.add.image(tx, ty, tabIconKey(key)).setScale(TAB_ICON_SCALE)
       this.tabButtons.set(key, button)
       this.add([button, image])
@@ -291,8 +298,9 @@ export class WardrobePanel extends GameObjects.Container {
   showOwned() {
     for (const [slot, grid] of this.grids) {
       const owned = (hudState.shopItems ?? []).filter((item) => item.owned && item.category === slot)
+      const none: CostumeEntry[] = slot === 'weapon' ? [] : [{ key: NONE, equipment: NO_EQUIPMENT, label: '없음' }]
       const entries: CostumeEntry[] = [
-        { key: NONE, equipment: NO_EQUIPMENT, label: '없음' },
+        ...none,
         ...owned.map(({ id, name }) => ({ key: id, equipment: { ...NO_EQUIPMENT, [slot]: id }, label: name })),
       ]
       grid.show(entries, this.equipment[slot] ?? NONE)
@@ -309,6 +317,7 @@ export class WardrobePanel extends GameObjects.Container {
   }
 
   private selectTab(key: TabKey) {
+    this.tab = key
     this.title.setText(TABS.find((tab) => tab.key === key)!.title)
     for (const [tabKey, content] of this.tabContents) content.setVisible(tabKey === key)
     for (const [tabKey, button] of this.tabButtons) {
@@ -335,15 +344,13 @@ export class WardrobePanel extends GameObjects.Container {
       cell.setFrame(expression === this.expression ? 'window_slot_selected' : 'window_slot')
     }
 
-    const pixels = new ImageData(
-      new Uint8ClampedArray(this.basePixels.data),
-      this.basePixels.width,
-      this.basePixels.height,
-    )
+    const shown = this.tab === 'weapon' ? this.equipment : { ...this.equipment, weapon: null }
+    const base = this.basePixels.get(previewFrame(shown))!
+    const pixels = new ImageData(new Uint8ClampedArray(base.data), base.width, base.height)
     recolorPixels(pixels.data, hexes)
     const ctx = this.preview.getContext()
     ctx.putImageData(pixels, 0, 0)
-    drawChickLayers(this.scene, ctx, this.equipment, this.expression)
+    drawChickLayers(this.scene, ctx, shown, this.expression)
     this.preview.refresh()
   }
 

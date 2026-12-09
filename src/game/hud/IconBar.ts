@@ -19,14 +19,20 @@ const BUTTONS = [
 ] as const satisfies readonly { action: ActionId; icon: string }[]
 
 export class IconBar extends GameObjects.Container {
-  private readonly studyIcon: GameObjects.Image
+  private readonly studyIcon?: GameObjects.Image
 
-  constructor(scene: Scene, tooltip: Tooltip, onPress: (action: ActionId) => void) {
-    const width = BUTTONS.length * SIZE + (BUTTONS.length - 1) * GAP
+  constructor(
+    scene: Scene,
+    tooltip: Tooltip,
+    onPress: (action: ActionId) => void,
+    allowed?: readonly ActionId[],
+  ) {
+    const buttons = allowed ? BUTTONS.filter(({ action }) => allowed.includes(action)) : BUTTONS
+    const width = buttons.length * SIZE + (buttons.length - 1) * GAP
     super(scene, scene.scale.width - width - MARGIN, scene.scale.height - SIZE - MARGIN)
     scene.add.existing(this)
 
-    const icons = BUTTONS.map(({ action, icon }, index) => {
+    const icons = buttons.map(({ action, icon }, index) => {
       const x = index * (SIZE + GAP) + SIZE / 2
       const button = scene.add
         .image(x, SIZE / 2, HUD_ATLAS, 'button_normal')
@@ -46,11 +52,11 @@ export class IconBar extends GameObjects.Container {
       this.add([button, image])
       return image
     })
-    this.studyIcon = icons[BUTTONS.findIndex(({ action }) => action === 'study')]!
+    this.studyIcon = icons[buttons.findIndex(({ action }) => action === 'study')]
     this.refresh()
   }
 
   refresh() {
-    this.studyIcon.setFrame(hudState.studying ? 'icon_study_on' : 'icon_study_off')
+    this.studyIcon?.setFrame(hudState.studying ? 'icon_study_on' : 'icon_study_off')
   }
 }

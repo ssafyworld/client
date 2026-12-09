@@ -1,19 +1,15 @@
-import { Input, Scene, Tilemaps } from 'phaser'
+import { Scene } from 'phaser'
 
 import { DayNight } from '@/game/dayNight'
 import { EventBus } from '@/game/EventBus'
 import { HUD_STUDY_TOGGLE, hudInput } from '@/game/hud/hudState'
-import { getKeymap, KEYMAP_CHANGED } from '@/game/input/keymap'
-import { BUBBLE_KEY } from '@/game/objects/ChatBubbles'
-import { CHICK_LAYERS } from '@/game/objects/chickLayers'
+import { KEYMAP_CHANGED } from '@/game/input/keymap'
 import {
-  AVATARS,
   Player,
   PLAYER_COLORS,
   PLAYER_EQUIPMENT,
   PLAYER_EXPRESSION,
   PLAYER_NAME,
-  STUDY_KEY,
   STUDY_START_FAILED,
   STUDY_START_REQUEST,
   STUDY_STARTED,
@@ -21,7 +17,16 @@ import {
   STUDY_STOPPED,
   toExpression,
 } from '@/game/objects/Player'
-import { RemotePlayers } from '@/game/objects/RemotePlayers'
+import type { RemotePlayers } from '@/game/objects/RemotePlayers'
+import {
+  bindMoveKeys,
+  createStage,
+  MotionSender,
+  type MoveKeys,
+  preloadStage,
+  readMoveInput,
+} from '@/game/scenes/stage'
+import { getSurvivalStatus } from '@/realtime/survival'
 import {
   CHAT_FOCUS,
   type GameTime,
@@ -41,105 +46,32 @@ import {
 } from '@/realtime/world'
 import type { Equipment } from '@/utils/equipment'
 
-type MoveKeys = Record<'up' | 'down' | 'left' | 'right', Input.Keyboard.Key>
-
-const CAMERA_ZOOM = 1
-const MOVE_SEND_INTERVAL_MS = 1000 / 15
-
-function findWalkablePoint(
-  map: Tilemaps.Tilemap,
-  floor: Tilemaps.TilemapLayer,
-  walls: Tilemaps.TilemapLayer,
-) {
-  const centerX = map.width / 2
-  const centerY = map.height / 2
-  let best: { x: number; y: number; dist: number } | undefined
-  for (let y = 0; y < map.height; y++) {
-    for (let x = 0; x < map.width; x++) {
-      if (!floor.getTileAt(x, y) || walls.getTileAt(x, y)?.collides) continue
-      const dist = (x + 0.5 - centerX) ** 2 + (y + 0.5 - centerY) ** 2
-      if (!best || dist < best.dist) best = { x, y, dist }
-    }
-  }
-  if (!best) throw new Error('no walkable tile for spawn')
-  return {
-    x: (best.x + 0.5) * map.tileWidth,
-    y: (best.y + 0.5) * map.tileHeight,
-  }
-}
-
 export class MainScene extends Scene {
   private player?: Player
   private keys?: MoveKeys
   private studyRequest: 'start' | 'stop' | null = null
   private remotes?: RemotePlayers
   private dayNight?: DayNight
-  private lastMoveSentAt = 0
-  private lastMoveWasActive = false
+  private motion = new MotionSender(sendMove)
 
   constructor() {
     super('MainScene')
   }
 
   preload() {
-    this.load.setPath(`${import.meta.env.BASE_URL}assets`)
-    this.load.tilemapTiledJSON('test-map', 'maps/test.tmj')
-    this.load.image('test-tiles', 'tiles/test-tiles.png')
-    this.load.atlas(BUBBLE_KEY, 'ui/bubble.png', 'ui/bubble.json')
-    for (const avatar of AVATARS) {
-      this.load.aseprite(avatar, `characters/${avatar}.png`, `characters/${avatar}.json`)
-    }
-    for (const key of [STUDY_KEY, ...CHICK_LAYERS.flatMap((layer) => [layer.key, layer.studyKey])]) {
-      this.load.aseprite(key, `characters/${key}.png`, `characters/${key}.json`)
-    }
+    preloadStage(this)
   }
 
   create() {
-    const map = this.make.tilemap({ key: 'test-map' })
-    const tiles = map.addTilesetImage('test-tiles', 'test-tiles')
-    if (!tiles) throw new Error('test-tiles tileset not found')
-
-    const floor = map.createLayer('floor', tiles)
-    if (!floor) throw new Error('floor layer not found')
-    const walls = map.createLayer('walls', tiles)
-    if (!walls) throw new Error('walls layer not found')
-    walls.setCollisionByProperty({ collides: true })
-
-    this.physics.world.setBounds(0, 0, map.widthInPixels, map.heightInPixels)
-
-    const spawnObject = map.findObject('objects', (obj) => obj.name === 'spawn')
-    const spawn =
-      spawnObject?.x !== undefined && spawnObject.y !== undefined
-        ? { x: spawnObject.x, y: spawnObject.y }
-        : findWalkablePoint(map, floor, walls)
-    this.player = new Player(this, spawn.x, spawn.y, 'chick')
-    this.physics.add.collider(this.player, walls)
-    this.player.on(STUDY_STOP_REQUEST, () => this.requestStudy('stop'))
-
-    const camera = this.cameras.main
-    camera.setBackgroundColor('#323a50')
-    camera.setBounds(0, 0, map.widthInPixels, map.heightInPixels)
-    camera.setZoom(CAMERA_ZOOM)
-    camera.startFollow(this.player, true)
-
-    this.bindMoveKeys()
-
-    const labelCamera = this.cameras.add(0, 0, this.scale.width, this.scale.height)
-    labelCamera.setBounds(0, 0, map.widthInPixels, map.heightInPixels)
-    labelCamera.setZoom(CAMERA_ZOOM)
-    labelCamera.startFollow(this.player, true)
-
-    camera.ignore([this.player.studyLabel, this.player.nameLabel, this.player.chatBubbles])
-    labelCamera.ignore([floor, walls, this.player, ...this.player.layers])
-
-    this.dayNight = new DayNight(this, camera, getGameTime())
-
-    const remotes = new RemotePlayers(this, (remote) => {
-      const labels = [remote.studyLabel, remote.nameLabel, remote.chatBubbles]
-      camera.ignore(labels)
-      labelCamera.ignore([remote, ...remote.layers])
-    })
+    this.studyRequest = null
+    this.keys = undefined
+    this.motion = new MotionSender(sendMove)
+    const { player, camera, remotes } = createStage(this)
+    this.player = player
     this.remotes = remotes
+    player.on(STUDY_STOP_REQUEST, () => this.requestStudy('stop'))
+    this.bindKeys()
+    this.dayNight = new DayNight(this, camera, getGameTime())
     const onWorldAdd = (snapshot: PlayerSnapshot) => {
       if (snapshot.sessionId === getSelfSessionId()) {
         this.player?.body.reset(snapshot.x, snapshot.y)
@@ -188,8 +120,10 @@ export class MainScene extends Scene {
       if (player.studying) this.requestStudy('stop')
       else if (!player.moving) this.requestStudy('start')
     }
-    const onKeymapChanged = () => this.bindMoveKeys()
+    const onKeymapChanged = () => this.bindKeys()
     const offEvents = () => {
+      this.events.off('shutdown', offEvents)
+      this.events.off('destroy', offEvents)
       EventBus.off(WORLD_PLAYER_ADD, onWorldAdd)
       EventBus.off(WORLD_PLAYER_CHANGE, onWorldChange)
       EventBus.off(WORLD_PLAYER_REMOVE, onWorldRemove)
@@ -234,17 +168,9 @@ export class MainScene extends Scene {
     )
   }
 
-  private bindMoveKeys() {
+  private bindKeys() {
     const keyboard = this.input.keyboard
-    if (!keyboard) return
-    for (const key of Object.values(this.keys ?? {})) keyboard.removeKey(key, true, true)
-    const keymap = getKeymap()
-    this.keys = {
-      up: keyboard.addKey(keymap.moveUp),
-      down: keyboard.addKey(keymap.moveDown),
-      left: keyboard.addKey(keymap.moveLeft),
-      right: keyboard.addKey(keymap.moveRight),
-    }
+    if (keyboard) this.keys = bindMoveKeys(keyboard, this.keys)
   }
 
   private requestStudy(kind: 'start' | 'stop') {
@@ -254,32 +180,15 @@ export class MainScene extends Scene {
   }
 
   update(time: number, delta: number) {
+    if (getSurvivalStatus() === 'active') {
+      this.scene.start('SurvivalScene')
+      return
+    }
     this.remotes?.update(delta)
     this.dayNight?.update(serverNow())
     if (!this.player || !this.keys) return
-    if (hudInput.blocked || this.studyRequest === 'start') {
-      this.player.move({ dx: 0, dy: 0 })
-    } else {
-      const k = this.keys
-      const dx = Number(k.right.isDown) - Number(k.left.isDown)
-      const dy = Number(k.down.isDown) - Number(k.up.isDown)
-      this.player.move({ dx, dy })
-    }
-    this.sendMotion(time)
-  }
-
-  private sendMotion(time: number) {
-    const player = this.player
-    if (!player) return
-    if (player.moving) {
-      if (time - this.lastMoveSentAt < MOVE_SEND_INTERVAL_MS) return
-      this.lastMoveSentAt = time
-      this.lastMoveWasActive = true
-    } else if (this.lastMoveWasActive) {
-      this.lastMoveWasActive = false
-    } else {
-      return
-    }
-    sendMove({ x: player.x, y: player.y, facing: player.facing, moving: player.moving })
+    const blocked = hudInput.blocked || this.studyRequest === 'start'
+    this.player.move(blocked ? { dx: 0, dy: 0 } : readMoveInput(this.keys))
+    this.motion.tick(time, this.player)
   }
 }

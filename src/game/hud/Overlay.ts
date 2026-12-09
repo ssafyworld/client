@@ -8,7 +8,10 @@ import { connectWorld, type WorldStatus } from '@/realtime/world'
 const TOAST_MS = 3000
 const DOT_MS = 300
 const CONNECTION_DEPTH = 50
-const CONNECTION_TEXT: Partial<Record<WorldStatus, string>> = {
+type CoverStatus = WorldStatus | 'moving'
+
+const CONNECTION_TEXT: Partial<Record<CoverStatus, string>> = {
+  moving: '서바이벌 장으로 이동하는 중...',
   connecting: '월드에 접속하는 중...',
   reconnecting: '연결이 불안정합니다. 다시 연결하는 중...',
 }
@@ -63,7 +66,7 @@ export class Overlay {
     return this.cover.visible
   }
 
-  setConnection(status: WorldStatus, message: string) {
+  setConnection(status: CoverStatus, message: string) {
     const failed = status === 'rejected' || status === 'offline'
     const text = failed ? message : (CONNECTION_TEXT[status] ?? '')
     this.cover.setVisible(text !== '')

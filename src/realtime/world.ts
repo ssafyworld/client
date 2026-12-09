@@ -20,6 +20,15 @@ export const WORLD_CHAT_LOG = 'world:chat-log'
 export const WORLD_GAME_TIME = 'world:game-time'
 export const CHAT_FOCUS = 'chat:focus'
 export const WORLD_STUDY_SYNC = 'world:study-sync'
+export const WORLD_SURVIVAL_GO = 'world:survival-go'
+export const WORLD_SURVIVAL_REJECTED = 'world:survival-rejected'
+
+export interface SurvivalInvite {
+  match: number
+  accepted: boolean
+}
+
+export type SurvivalRejectReason = 'full' | 'unavailable'
 
 export type WorldStatus = 'idle' | 'connecting' | 'online' | 'reconnecting' | 'rejected' | 'offline'
 
@@ -85,10 +94,15 @@ interface PlayerSchema {
   top: string
 }
 
-interface GameTimeSchema {
+export interface GameTimeSchema {
   timePhase: string
   timePhaseStartedAt: number
   timePhaseEndsAt: number
+}
+
+interface WorldSchema extends GameTimeSchema {
+  survivalStartsAt: number
+  survivalJoined: number
 }
 
 interface StateCallbacks {
@@ -119,6 +133,9 @@ let serverOffsetMs = 0
 const players = new Map<string, PlayerSnapshot>()
 let chatLog: ChatMessage[] = []
 let chatRoomId = ''
+let invite: SurvivalInvite | null = null
+let survivalStartsAt: number | null = null
+let survivalJoined = 0
 
 function setStatus(next: WorldStatus, message = '') {
   status = next
@@ -140,7 +157,12 @@ function toSnapshot(sessionId: string, player: PlayerSchema): PlayerSnapshot {
     studying: player.studying,
     studyStartedAt: player.studyStartedAt > 0 ? player.studyStartedAt : null,
     expression: player.expression,
-    equipment: { hat: player.hat || null, glasses: player.glasses || null, top: player.top || null },
+    equipment: {
+      hat: player.hat || null,
+      glasses: player.glasses || null,
+      top: player.top || null,
+      weapon: null,
+    },
   }
 }
 
@@ -151,19 +173,33 @@ function clearPlayers() {
   players.clear()
 }
 
-function readGameTime(state: GameTimeSchema) {
-  if (!GAME_PHASES.includes(state.timePhase)) return
-  if (state.timePhaseEndsAt <= state.timePhaseStartedAt) return
-  gameTime = {
+export function toGameTime(state: GameTimeSchema): GameTime | null {
+  if (!GAME_PHASES.includes(state.timePhase)) return null
+  if (state.timePhaseEndsAt <= state.timePhaseStartedAt) return null
+  return {
     phase: state.timePhase as GamePhase,
     startedAt: state.timePhaseStartedAt,
     endsAt: state.timePhaseEndsAt,
   }
+}
+
+function readState(state: WorldSchema) {
+  if (state.survivalStartsAt > 0) {
+    survivalStartsAt = state.survivalStartsAt
+    if (invite && invite.match < survivalStartsAt) invite = null
+  }
+  survivalJoined = state.survivalJoined ?? 0
+  const next = toGameTime(state)
+  if (!next) return
+  gameTime = next
   EventBus.emit(WORLD_GAME_TIME, gameTime)
 }
 
 function clearGameTime() {
   serverOffsetMs = 0
+  invite = null
+  survivalStartsAt = null
+  survivalJoined = 0
   if (!gameTime) return
   gameTime = null
   EventBus.emit(WORLD_GAME_TIME, null)
@@ -241,6 +277,18 @@ function attach(joined: Room, current: number) {
     EventBus.emit(WORLD_CHAT_REJECTED, message.reason)
   })
   joined.onMessage('study-sync', () => EventBus.emit(WORLD_STUDY_SYNC))
+  joined.onMessage('survival-invite', (message: SurvivalInvite) => {
+    invite = { match: message.match, accepted: message.accepted }
+  })
+  joined.onMessage('survival-accepted', (message: { match: number }) => {
+    invite = { match: message.match, accepted: true }
+  })
+  joined.onMessage('survival-rejected', (message: { reason: SurvivalRejectReason }) => {
+    EventBus.emit(WORLD_SURVIVAL_REJECTED, message.reason)
+  })
+  joined.onMessage('survival-go', (message: { match: number }) => {
+    EventBus.emit(WORLD_SURVIVAL_GO, message.match)
+  })
   joined.onMessage('server-time', (message: { now: number }) => {
     if (Number.isFinite(message.now)) serverOffsetMs = message.now - Date.now()
   })
@@ -264,9 +312,9 @@ function attach(joined: Room, current: number) {
     players.delete(sessionId)
     EventBus.emit(WORLD_PLAYER_REMOVE, sessionId)
   })
-  const worldState = joined.state as GameTimeSchema
-  readGameTime(worldState)
-  callbacks.onChange(worldState, () => readGameTime(worldState))
+  const worldState = joined.state as WorldSchema
+  readState(worldState)
+  callbacks.onChange(worldState, () => readState(worldState))
 
   joined.onDrop(() => {
     if (current === generation) setStatus('reconnecting')
@@ -296,6 +344,11 @@ function attach(joined: Room, current: number) {
   sendPresenceRefresh()
 }
 
+export function getClient() {
+  sdk ??= new ColyseusSDK(import.meta.env.VITE_REALTIME_URL)
+  return sdk
+}
+
 export async function connectWorld() {
   if (status === 'connecting') return
   if (room && status !== 'offline') return
@@ -306,8 +359,7 @@ export async function connectWorld() {
   }
   const current = ++generation
   setStatus('connecting')
-  sdk ??= new ColyseusSDK(import.meta.env.VITE_REALTIME_URL)
-  const client = sdk
+  const client = getClient()
 
   try {
     const token = readToken()
@@ -375,4 +427,24 @@ export function sendChat(text: string) {
 
 export function sendPresenceRefresh() {
   room?.send('presence-refresh')
+}
+
+export function getSurvivalStartsAt() {
+  return survivalStartsAt
+}
+
+export function getSurvivalJoined() {
+  return survivalJoined
+}
+
+export function getSurvivalInvite() {
+  return invite
+}
+
+export function sendSurvivalAccept() {
+  room?.send('survival-accept')
+}
+
+export function sendSurvivalDecline() {
+  room?.send('survival-decline')
 }
